@@ -2029,21 +2029,39 @@
     <div class="ws-side">
       <!-- AI & WIKIPEDIA CREATURE CREATOR -->
       <div class="ws-card" style="border-color:rgba(56,189,248,0.45); background:rgba(12,74,110,0.18);">
-        <div class="ws-card-title"><span>🌐 AI &amp; Wikipedia Animal Creator</span></div>
+        <div class="ws-card-title">
+          <span>🌐 AI &amp; Wikipedia Animal Creator</span>
+          <button id="wsCBtnAiSculptToggle" class="active" style="padding:2px 6px; font-size:8.5px; white-space:nowrap;" onclick="wsToggleAiSculptParts()" title="Toggle whether AI Wikipedia research sculpts custom 3D parts for every active body slot">🗿 Sculpt All Parts: ON</button>
+        </div>
         <div style="display:flex; gap:3px; margin-bottom:4px;">
           <input id="wsCAiQuery" type="text" placeholder="Type any animal: Giraffe, T-Rex, Shark, Dragon..." style="flex:1; font-size:10px; padding:4px 6px;" onkeydown="if(event.key==='Enter') wsRunAiCreator()">
           <button id="wsCBtnAiGo" class="btn-primary" style="padding:4px 8px; font-size:10px; font-weight:700; white-space:nowrap;" onclick="wsRunAiCreator()">🧬 Create</button>
         </div>
         <div style="display:flex; flex-wrap:wrap; gap:3px; margin-bottom:4px;">
+          <button style="padding:2px 5px; font-size:8.5px;" onclick="wsQuickAiCreature('African bush elephant')">🐘 Elephant</button>
+          <button style="padding:2px 5px; font-size:8.5px;" onclick="wsQuickAiCreature('Triceratops')">🦕 Triceratops</button>
+          <button style="padding:2px 5px; font-size:8.5px;" onclick="wsQuickAiCreature('Stegosaurus')">🐊 Stego</button>
           <button style="padding:2px 5px; font-size:8.5px;" onclick="wsQuickAiCreature('Giraffe')">🦒 Giraffe</button>
           <button style="padding:2px 5px; font-size:8.5px;" onclick="wsQuickAiCreature('Tyrannosaurus rex')">🦖 T-Rex</button>
-          <button style="padding:2px 5px; font-size:8.5px;" onclick="wsQuickAiCreature('Great white shark')">🦈 Shark</button>
+          <button style="padding:2px 5px; font-size:8.5px;" onclick="wsQuickAiCreature('Hammerhead shark')">🦈 Shark</button>
+          <button style="padding:2px 5px; font-size:8.5px;" onclick="wsQuickAiCreature('Lion')">🦁 Lion</button>
+          <button style="padding:2px 5px; font-size:8.5px;" onclick="wsQuickAiCreature('Peafowl')">🦚 Peacock</button>
           <button style="padding:2px 5px; font-size:8.5px;" onclick="wsQuickAiCreature('Bald eagle')">🦅 Eagle</button>
-          <button style="padding:2px 5px; font-size:8.5px;" onclick="wsQuickAiCreature('Praying mantis')">🪲 Mantis</button>
-          <button style="padding:2px 5px; font-size:8.5px;" onclick="wsQuickAiCreature('Gray wolf')">🐺 Wolf</button>
+          <button style="padding:2px 5px; font-size:8.5px;" onclick="wsQuickAiCreature('Giant panda')">🐼 Panda</button>
           <button style="padding:2px 5px; font-size:8.5px;" onclick="wsQuickAiCreature('Fire Dragon')">🐉 Dragon</button>
         </div>
-        <div id="wsCAiStatus" style="font-size:9px; color:#bae6fd; line-height:1.3; max-height:46px; overflow-y:auto;">Type any real or mythical creature — builds it live from 13,000+ 3D parts!</div>
+        <div id="wsCAiStatus" style="font-size:9px; color:#bae6fd; line-height:1.3; max-height:68px; overflow-y:auto;">Researches Wikipedia, shows the reference photo, and matches 3D parts &amp; colors to it!</div>
+        <div id="wsCAiRefBox" style="display:none; margin-top:5px; padding:5px; border-radius:4px; background:rgba(16,8,28,0.88); border:1px solid rgba(56,189,248,0.42);">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:4px; margin-bottom:4px;">
+            <span id="wsCAiRefTitle" style="font-size:9px; font-weight:700; color:#e5c386; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">🖼️ Wikipedia Reference</span>
+            <div style="display:flex; gap:3px; flex-shrink:0;">
+              <button style="padding:1px 5px; font-size:8px;" onclick="wsToggleRefPip()" title="Show or hide floating reference photo next to 3D creature">🖼️ 3D PiP</button>
+              <a id="wsCAiRefLink" href="#" target="_blank" rel="noopener" style="font-size:8.5px; color:#7dd3fc; text-decoration:underline; align-self:center;">Wiki ↗</a>
+            </div>
+          </div>
+          <img id="wsCAiRefImg" alt="Wikipedia reference" style="width:100%; max-height:132px; object-fit:contain; border-radius:3px; background:rgba(8,4,14,0.85); border:1px solid rgba(255,255,255,0.12); display:block;">
+          <div id="wsCAiRefMatch" style="margin-top:4px; font-size:8.5px; color:#cbd5e1; line-height:1.25;"></div>
+        </div>
       </div>
 
       <!-- SEARCH ALL 13,000+ PARTS, PRESET PARTS & CUSTOM PARTS -->
@@ -2162,6 +2180,15 @@
 
     <div class="ws-stage">
       <canvas id="wsCreatureCanvas"></canvas>
+      <!-- FLOATING WIKIPEDIA REFERENCE IMAGE PIP NEXT TO 3D CREATURE -->
+      <div id="wsTurntableRefPip" style="display:none; position:absolute; top:12px; right:12px; width:176px; padding:6px; border-radius:5px; background:rgba(20,10,34,0.92); border:1px solid rgba(229,195,134,0.48); box-shadow:0 8px 24px rgba(0,0,0,0.55); z-index:12; pointer-events:auto;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:4px; margin-bottom:4px;">
+          <span id="wsPipTitle" style="font-size:9.5px; font-weight:700; color:#e5c386; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">🖼️ Wiki Reference</span>
+          <button style="padding:0 5px; font-size:10px; line-height:1.3;" onclick="wsToggleRefPip(false)" title="Hide reference overlay">×</button>
+        </div>
+        <img id="wsPipImg" alt="Wikipedia reference photo" style="width:100%; max-height:126px; object-fit:contain; border-radius:3px; background:rgba(8,4,14,0.88); border:1px solid rgba(255,255,255,0.12); display:block;">
+        <div id="wsPipSwatches" style="margin-top:4px; font-size:8px; color:#cbd5e1; line-height:1.25;"></div>
+      </div>
       <div id="wsCreatureHud" class="ws-stage-hud" style="display:flex; align-items:center; gap:8px; pointer-events:auto;">
         <span id="wsCreatureHudText">🦕 Drag to spin 3D creature · Scroll to zoom</span>
         <button id="wsCBtnDragHorns" style="padding:3px 9px; font-size:10px; font-weight:700;" onclick="wsToggleHornDragMode()" title="Drag horns anywhere on head/nose (Custom Animals only!)">📍 Drag Horns: OFF</button>
@@ -2220,6 +2247,24 @@
           <label>Horn <input type="color" id="wsCCol_horn" value="#fef08a" style="width:100%; height:18px; border:none;" oninput="wsSetCreatureColor('horn', this.value)"></label>
           <label>Hoof <input type="color" id="wsCCol_hoof" value="#1e1b4b" style="width:100%; height:18px; border:none;" oninput="wsSetCreatureColor('hoof', this.value)"></label>
         </div>
+        <div style="margin-top:6px;">
+          <label style="font-size:9.5px; color:var(--text-secondary); display:flex; justify-content:space-between; margin-bottom:2px;"><span>🧬 Body Pattern (3D Wrap)</span><span id="wsCPatternBadge" style="color:#e5c386;">None</span></label>
+          <div style="display:flex; gap:3px;">
+            <select id="wsCPatternSelect" style="flex:1; font-size:9.5px; padding:3px 5px;" onchange="wsSetCreaturePattern(this.value)">
+              <option value="none">None (Solid)</option>
+              <option value="tiger_stripes">🐯 Tiger Stripes</option>
+              <option value="zebra_stripes">🦓 Zebra Stripes</option>
+              <option value="leopard_spots">🐆 Leopard Rosettes</option>
+              <option value="giraffe_patches">🦒 Giraffe Patches</option>
+              <option value="panda_blocks">🐼 Panda Saddle</option>
+              <option value="countershade">🦈 Countershading</option>
+              <option value="dappled_fawn">🦌 Dappled Fawn</option>
+              <option value="saddle_back">🐺 Saddle Back</option>
+              <option value="marbled_scales">🐊 Marbled Scales</option>
+            </select>
+            <button style="padding:2px 6px; font-size:9.5px;" onclick="wsShuffleCreaturePattern()" title="Shuffle 3D pattern flow around body">🎲</button>
+          </div>
+        </div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px; margin-top:6px;">
           <button id="wsCBtnRandCol" class="btn-amber" style="padding:4px 5px; font-size:9.5px;" onclick="wsRandomizeCreatureColors(false)">🌈 Random Color</button>
           <button id="wsCBtnNatCol" class="btn-sage" style="padding:4px 5px; font-size:9.5px;" onclick="wsRandomizeCreatureColors(true)">🌿 Natural Color</button>
@@ -2252,9 +2297,28 @@
         </div>
       </div>
 
+      <button id="wsCBtnSpeciation" style="width:100%; padding:8px; font-size:11.5px; font-weight:800; background:linear-gradient(135deg,#2a1842,#163649); border-color:#7dd3fc; color:#e0f2fe;" onclick="wsOpenFutureSpeciation()">🧬 Future Speciation (3 Biomes)</button>
       <button class="btn-amber" style="width:100%; padding:8px; font-size:11.5px; font-weight:800;" onclick="wsSaveCurrentCreation('creature')">💾 Save Creature</button>
       <button class="btn-primary" style="width:100%; padding:10px; font-size:12px; font-weight:800;" onclick="launchWorkshopCreatureToSandbox(false)">🚀 Spawn &amp; Visit in Sandbox 1.2!</button>
       <button class="btn-sage" style="width:100%; padding:7px; font-size:11px; font-weight:700;" onclick="launchWorkshopCreatureToSandbox(true)">🎮 Spawn &amp; Possess (3rd-Person!)</button>
+    </div>
+  </div>
+
+  <!-- FUTURE SPECIATION 3-BIOME EVOLUTION PREVIEW MODAL -->
+  <div id="wsSpeciationModal" style="display:none; position:fixed; inset:0; z-index:420; background:rgba(10,5,18,0.86); backdrop-filter:blur(6px); align-items:center; justify-content:center; padding:18px;">
+    <div style="width:min(880px,96vw); max-height:92vh; overflow-y:auto; background:#190e26; border:1px solid rgba(229,195,134,0.45); border-radius:8px; padding:16px; box-shadow:0 20px 56px rgba(0,0,0,0.72);">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:8px;">
+        <div>
+          <div style="font-size:16px; font-weight:800; color:#f4ead5; font-family:Georgia,serif;">🧬 Future Speciation — 50 Million Years Later</div>
+          <div id="wsSpeciationSub" style="font-size:11px; color:#94a3b8;">Watch your sculpted species branch into 3 biome-adapted descendants. Load any branch or seed them straight onto your planet!</div>
+        </div>
+        <button onclick="wsCloseFutureSpeciation()" style="padding:4px 10px; font-size:12px;">✕ Close</button>
+      </div>
+      <div id="wsSpeciationGrid" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; margin-top:10px;"></div>
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px; flex-wrap:wrap;">
+        <button class="btn-sage" style="padding:7px 14px; font-size:11.5px; font-weight:700;" onclick="wsSeedAllSpeciationBranches()">🌱 Seed All 3 Descendants Into Sandbox 1.2</button>
+        <button style="padding:7px 12px; font-size:11.5px;" onclick="wsCloseFutureSpeciation()">Done</button>
+      </div>
     </div>
   </div>
 
@@ -2697,6 +2761,7 @@
       <span class="pill">LIFE <strong id="hudPop">0</strong> (<span id="hudSpp">0</span> spp)</span>
       <span class="pill"><strong id="hudTemp">16°C</strong> · O₂ <strong id="hudO2">1%</strong></span>
       <span class="pill" id="hudWeatherPill" onclick="cycleHudWeatherQuick()" style="cursor:pointer;" title="Click to cycle weather (Clear / Rain / Storm / Blizzard / Fog / Dust Storm / Auto)">SKY <strong id="hudWeather">Clear</strong></span>
+      <span class="pill" id="hudSeasonPill" onclick="cycleSeasonQuick()" style="cursor:pointer;" title="Dynamic Seasons (click to advance season) &amp; Lunar Tides">SEASON <strong id="hudSeason">🌸 Spring</strong></span>
       <span class="pill" id="hudGemsPill" style="cursor:pointer; border-color:rgba(250,204,21,0.45); background:#1d1a10;" title="Open Challenges &amp; Gem Unlock Shop" onclick="openDrawer('questShopDrawer')">💎 <strong id="hudGems" style="color:#fde047;">0</strong></span>
       <span class="pill" id="hudIcePill" style="display:none; border-color:#8cb8d6; background:#1c2d3a; color:#d8ecf8;"><strong id="hudIceText">ICE AGE</strong></span>
     </div>
@@ -2902,7 +2967,8 @@
           <span style="font-size:9.5px; font-weight:800; letter-spacing:0.10em; text-transform:uppercase; padding:2px 7px; border-radius:3px; background:rgba(250,204,21,0.18); border:1px solid rgba(250,204,21,0.55); color:#fde047;">🎥 GENESIS DOCUMENTARY</span>
           <span id="docEraLine" style="font-size:10px; color:#94a3b8; font-family:var(--font-ui);">STAGE 1 · 14.00B YR · OCEAN</span>
         </div>
-        <div style="display:flex; gap:5px;">
+        <div style="display:flex; gap:5px; flex-wrap:wrap;">
+          <button id="btnDocVoiceToggle" style="padding:3px 9px; font-size:10.5px;" onclick="toggleDocumentaryVoice()" title="Optional Web Speech Documentary Voiceover (Disabled by default)">🔇 Voice: OFF</button>
           <button style="padding:3px 9px; font-size:10.5px;" onclick="nextDocumentaryScene()">⏭ Next Scene</button>
           <button class="btn-danger" style="padding:3px 9px; font-size:10.5px;" onclick="toggleDocumentaryGoToMode(false)">⏹ Exit Go To</button>
         </div>
@@ -3496,6 +3562,13 @@
       <label><span>Moon Distance</span><strong id="gValMoon">384,000 km</strong></label>
       <input type="range" min="180" max="750" value="384" oninput="setGodParam('moon', this.value)">
     </div>
+    <div class="control-group" style="background:#140b1c; border:1px solid #4e3163; border-left:2px solid #7dd3fc; border-radius:3px; padding:7px 8px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+        <span style="font-size:10.5px; font-weight:700; color:#bae6fd;">🌊 Tides &amp; Moon Gravity</span>
+        <button id="btnToggleTidesMoonGrav" class="active" style="padding:3px 9px; font-size:10px; font-weight:700;" onclick="toggleTidesAndMoonGravity()">ON</button>
+      </div>
+      <div id="gValTideStatus" style="font-size:9.5px; color:#94a3b8; margin-top:4px;">Active: Moons pull rising/falling ocean tides &amp; lighten jump gravity.</div>
+    </div>
     <div class="control-group">
       <label><span>Lunar Drift Rate (+cm/yr)</span><strong id="gValMoonDrift">3.8 cm/yr</strong></label>
       <input type="range" min="-5" max="15" step="0.5" value="3.8" oninput="setGodParam('moondrift', this.value)">
@@ -4056,6 +4129,8 @@
     walkSpeed: 1.0,
     evoSpeed: 1.0,
     aiUseOnline: true,
+    aiSculptCustomParts: true,
+    tidesAndMoonGravity: true,
     mutationRate: 1.0,
     brainBoost: 1.0,
     maxFlyerPct: 8,
@@ -5487,8 +5562,78 @@
   var lastBakedIce = 0.0;
   var lastTerrainSeed = 42.7;
 
+  // --- DYNAMIC SEASONS + TOGGLEABLE TIDES & MOON GRAVITY EFFECTS ---
+  function getCurrentSeasonInfo(wy) {
+    var phase = ((state.seasonPhase || 0) % 1 + 1) % 1;
+    // Southern hemisphere experiences the opposite season!
+    var isSouth = (wy !== undefined && wy > MAP_H * 0.5);
+    var hemiPhase = isSouth ? ((phase + 0.5) % 1) : phase;
+    var tiltMul = clamp((world.tilt !== undefined ? world.tilt : (world.axialTilt || 23.4)) / 23.4, 0.25, 2.2);
+    // Smooth cosine seasonal wave: 0=Spring, 0.25=Summer(+1), 0.5=Autumn, 0.75=Winter(-1)
+    var wave = Math.sin(hemiPhase * Math.PI * 2);
+    var idx = Math.floor(hemiPhase * 4) % 4;
+    var names = ['Spring', 'Summer', 'Autumn', 'Winter'];
+    var icons = ['🌸', '☀️', '🍂', '❄️'];
+    return {
+      index: idx,
+      name: names[idx],
+      icon: icons[idx],
+      label: icons[idx] + ' ' + names[idx],
+      tempDelta: wave * 6.5 * tiltMul,
+      snowShift: -wave * 0.12 * tiltMul,
+      isWinter: idx === 3,
+      wave: wave
+    };
+  }
+
+  function getLunarTideAndGravityState() {
+    if (world.tidesAndMoonGravity === false) {
+      return { enabled: false, tideOffset: 0, tideLabel: 'Tides OFF', moonGravMult: 1.0, strength: 0 };
+    }
+    var mCount = Math.max(0, world.moonCount !== undefined ? world.moonCount : 1);
+    if (mCount <= 0) {
+      return { enabled: true, tideOffset: 0, tideLabel: 'No Moon', moonGravMult: 1.0, strength: 0 };
+    }
+    var distKm = clamp(world.moonKm || 384, 180, 750);
+    var distPull = Math.pow(384 / distKm, 2.1);
+    var strength = clamp(distPull * (0.72 + mCount * 0.28), 0.22, 2.8);
+    var wave = Math.sin(state.tidePhase || 0);
+    var tideOffset = wave * 0.017 * strength;
+    var tideLabel = wave > 0.35 ? 'High Tide' : (wave < -0.35 ? 'Low Tide' : 'Mid Tide');
+    var moonGravMult = clamp(1.0 - 0.13 * Math.min(2.2, strength), 0.70, 1.0);
+    return { enabled: true, tideOffset: tideOffset, tideLabel: tideLabel, moonGravMult: moonGravMult, strength: strength };
+  }
+
+  window.toggleTidesAndMoonGravity = function (forceVal) {
+    world.tidesAndMoonGravity = (typeof forceVal === 'boolean') ? forceVal : !world.tidesAndMoonGravity;
+    var btn = document.getElementById('btnToggleTidesMoonGrav');
+    if (btn) {
+      btn.textContent = world.tidesAndMoonGravity ? 'ON' : 'OFF';
+      btn.classList.toggle('active', !!world.tidesAndMoonGravity);
+    }
+    var st = getLunarTideAndGravityState();
+    var infoEl = document.getElementById('gValTideStatus');
+    if (infoEl) {
+      infoEl.textContent = world.tidesAndMoonGravity
+        ? ('Active: ' + st.tideLabel + ' · Effective Jump Gravity ' + ((world.gravity || 1.0) * st.moonGravMult).toFixed(2) + 'g')
+        : 'Disabled: Steady sea level & standard planetary gravity.';
+    }
+    if (typeof bakeMapTexture === 'function') bakeMapTexture();
+    playGameSfx('click');
+    showToast(world.tidesAndMoonGravity ? '🌊 Tides & Moon Gravity ENABLED!' : '🌙 Tides & Moon Gravity DISABLED (steady oceans & gravity).', cam.mapX, cam.mapY);
+  };
+
+  window.cycleSeasonQuick = function () {
+    state.seasonPhase = (((Math.floor((state.seasonPhase || 0) * 4) + 1) % 4) + 0.12) / 4;
+    var sInfo = getCurrentSeasonInfo();
+    if (typeof bakeMapTexture === 'function') bakeMapTexture();
+    playGameSfx('chime');
+    showToast(sInfo.label + ' arrived across ' + world.name + '!', cam.mapX, cam.mapY);
+  };
+
   function getEffectiveSeaLevel() {
-    return clamp(world.oceanLevel - world.iceAgeStrength * world.iceAgeSeaDrop * 0.55, 0.22, 0.84);
+    var tide = getLunarTideAndGravityState();
+    return clamp(world.oceanLevel - world.iceAgeStrength * world.iceAgeSeaDrop * 0.55 + (tide.tideOffset || 0), 0.22, 0.84);
   }
 
   function getEffectiveBaseTemp() {
@@ -5813,7 +5958,9 @@
     var latNorm = Math.abs((wy / MAP_H) - 0.5) * 2.0;
     var alt = Math.max(0, elev - sea);
     var solarBoost = (world.solarPct - 100) * 0.25;
-    var temp = getEffectiveBaseTemp() + solarBoost + 16 * (1 - latNorm * 1.45) - alt * 56;
+    var sInf = getCurrentSeasonInfo(wy);
+    var seasonTempShift = sInf.tempDelta * clamp(latNorm * 1.15, 0.20, 1.15);
+    var temp = getEffectiveBaseTemp() + solarBoost + seasonTempShift + 16 * (1 - latNorm * 1.45) - alt * 56;
     var paintedBiome = getPaintedBiomeAt(wx, wy);
     if (paintedBiome === 2) temp = Math.min(temp, -6);      // Painted Snow/Glacier
     else if (paintedBiome === 1) temp = Math.max(temp, 30); // Painted Desert
@@ -7556,6 +7703,8 @@
       hornOffset: (o.isCustomCreature && Array.isArray(o.hornOffset)) ? o.hornOffset.slice(0, 3) : null,
       hornRot: (o.isCustomCreature && Array.isArray(o.hornRot)) ? o.hornRot.slice(0, 3) : null,
       hornScale: (o.isCustomCreature && isFinite(o.hornScale)) ? o.hornScale : 1.0,
+      pattern: o.pattern !== undefined ? o.pattern : undefined,
+      patternSeed: o.patternSeed !== undefined ? o.patternSeed : undefined,
       fishTierMin: o.fishTierMin,
       fishTierMax: o.fishTierMax
     }, o.extraConfig || {});
@@ -8953,6 +9102,10 @@
       state.timeOfDay = 0.6;
     } else if (world.daySpeed > 0 && !state.paused) {
       state.timeOfDay = (state.timeOfDay + dt * 0.26 * world.daySpeed) % 24;
+    }
+    if (!state.paused) {
+      state.seasonPhase = ((state.seasonPhase || 0) + dt * 0.0045 * Math.max(0.5, world.daySpeed || 1.0)) % 1;
+      state.tidePhase = ((state.tidePhase || 0) + dt * 0.16 * Math.max(0.5, world.daySpeed || 1.0)) % (Math.PI * 2);
     }
     state.sunOrbit = ((state.timeOfDay / 24) * Math.PI * 2) % (Math.PI * 2);
 
@@ -10354,25 +10507,113 @@
               c.behavior = '👑 Guarding Pack Alpha';
             }
           } else if (targetPrey) {
-          var stalkDist = Math.hypot(shortestDx(targetPrey.x - c.x), shortestDy(targetPrey.y - c.y));
-          c.heading = Math.atan2(targetPrey.y - c.y, shortestDx(targetPrey.x - c.x));
-          if (stalkDist > 95 && stalkDist < 175) {
-            // Stealthy ambush stalk before sprinting into a pounce!
-            speedMult *= 0.85;
-            c.behavior = '🐾 Stalking ' + targetPrey.dna.commonName;
+          var pDx = shortestDx(targetPrey.x - c.x), pDy = shortestDy(targetPrey.y - c.y);
+          var stalkDist = Math.hypot(pDx, pDy);
+          var directAng = Math.atan2(pDy, pDx);
+          // PACK HUNTING & FLANKING AI: Coordinate flanking intercept angles with nearby same-species carnivores!
+          var packMates = 0, packRank = 0;
+          if (!isCellOrCellBody(dna) && creatures.length > 1) {
+            for (var pmi = 0; pmi < creatures.length; pmi++) {
+              var pm = creatures[pmi];
+              if (!pm || pm === c || pm.spId !== c.spId) continue;
+              var pmD = Math.hypot(shortestDx(pm.x - c.x), shortestDy(pm.y - c.y));
+              if (pmD < 175) {
+                packMates++;
+                if ((pm.uid || 0) < (c.uid || 0)) packRank++;
+              }
+            }
+          }
+          if (packMates >= 1 && stalkDist > 42 && stalkDist < 185) {
+            var flankDir = (packRank % 3 === 0) ? 0 : (packRank % 2 === 1 ? 1 : -1);
+            var flankArc = flankDir * clamp((stalkDist - 42) / 115, 0.25, 0.84);
+            c.heading = directAng + flankArc;
+            c.packRole = flankDir === 0 ? 'Pack Leader' : 'Pack Flanker';
+            speedMult *= (stalkDist > 110 ? 1.18 : 1.52);
+            c.behavior = (flankDir === 0 ? '🐺 Leading Pack Ambush on ' : '🐺 Pack-Flanking ') + targetPrey.dna.commonName + ' (' + (packMates + 1) + ')';
+            if (dna.habitat === 'land' && Math.random() < dt * 1.8) {
+              combatEffects.push({ x: c.x, y: c.y, color: '#cbd5e1', r: 4, alpha: 0.65, kind: 'dust' });
+            }
           } else {
-            speedMult *= 1.48;
-            c.behavior = '⚡ Sprinting & Hunting ' + targetPrey.dna.commonName;
-            if (dna.habitat === 'land' && Math.random() < dt * 2.2) {
-              combatEffects.push({ x: c.x, y: c.y, color: '#cbd5e1', r: 4, alpha: 0.7, kind: 'dust' });
+            c.heading = directAng;
+            c.packRole = packMates >= 1 ? 'Pack Striker' : '';
+            if (stalkDist > 95 && stalkDist < 175) {
+              // Stealthy ambush stalk before sprinting into a pounce!
+              speedMult *= 0.85;
+              c.behavior = '🐾 Stalking ' + targetPrey.dna.commonName;
+            } else {
+              speedMult *= 1.48;
+              c.behavior = '⚡ Sprinting & Hunting ' + targetPrey.dna.commonName;
+              if (dna.habitat === 'land' && Math.random() < dt * 2.2) {
+                combatEffects.push({ x: c.x, y: c.y, color: '#cbd5e1', r: 4, alpha: 0.7, kind: 'dust' });
+              }
             }
           }
         } else if (nearestPred) {
-          // SIZE-BASED BEHAVIOR OVERHAUL FOR GENISLES:
-          // Small (<=0.72x): burrows to hide from predators! | Large/Giant (>1.15x): fearless, charges smaller threats!
+          // SIZE-BASED + DEFENSIVE HERD RING & JUVENILE PROTECTION AI!
           var szNow = (dna.size || 1.0) * (c.ageScale || 1.0);
           var predSz = (nearestPred.dna.size || 1.0) * (nearestPred.ageScale || 1.0);
-          if (dna.canBurrow && szNow <= 0.74 && dna.habitat === 'land') {
+          var isYoungling = (c.age !== undefined && c.age < 0.48);
+          var herdDefended = false;
+          c.herdRole = '';
+
+          if (dna.diet === 'herbivore' && dna.habitat === 'land' && !isCellOrCellBody(dna) && creatures.length > 2) {
+            if (isYoungling) {
+              // Infant / Juvenile sprints to shelter inside the nearest adult herd center!
+              var sumAX = 0, sumAY = 0, adCnt = 0;
+              for (var hi = 0; hi < creatures.length; hi++) {
+                var hm = creatures[hi];
+                if (!hm || hm === c || hm.spId !== c.spId || (hm.age !== undefined && hm.age < 0.55)) continue;
+                var hdx = shortestDx(hm.x - c.x), hdy = shortestDy(hm.y - c.y);
+                if (Math.hypot(hdx, hdy) < 175) { sumAX += hdx; sumAY += hdy; adCnt++; }
+              }
+              if (adCnt >= 1) {
+                c.heading = Math.atan2(sumAY / adCnt, sumAX / adCnt);
+                speedMult *= 1.38;
+                c.herdRole = 'Sheltered Juvenile';
+                c.behavior = '🍼 Sheltering Inside Herd Ring from ' + nearestPred.dna.commonName;
+                herdDefended = true;
+              }
+            } else {
+              // Adult herbivore checks for nearby younglings & fellow adults to form a Defensive Herd Ring!
+              var nearYoung = null, nearYoungD = 140, adultAllies = 0;
+              for (var hi2 = 0; hi2 < creatures.length; hi2++) {
+                var hm2 = creatures[hi2];
+                if (!hm2 || hm2 === c || hm2.spId !== c.spId) continue;
+                var d2 = Math.hypot(shortestDx(hm2.x - c.x), shortestDy(hm2.y - c.y));
+                if (d2 < 160) {
+                  if (hm2.age !== undefined && hm2.age < 0.48) {
+                    if (d2 < nearYoungD) { nearYoungD = d2; nearYoung = hm2; }
+                  } else {
+                    adultAllies++;
+                  }
+                }
+              }
+              if (nearYoung && (adultAllies >= 1 || szNow >= predSz * 0.72)) {
+                // Position cleanly on a protective ring between the youngling and the predator!
+                var pyAng = Math.atan2(shortestDy(nearestPred.y - nearYoung.y), shortestDx(nearestPred.x - nearYoung.x));
+                var ringSpread = (((c.uid || 0) % 3) - 1) * 0.48;
+                var ringDist = Math.max(18, szNow * 16);
+                var guardX = wrapX(nearYoung.x + Math.cos(pyAng + ringSpread) * ringDist);
+                var guardY = clamp(nearYoung.y + Math.sin(pyAng + ringSpread) * ringDist, 24, MAP_H - 24);
+                var gdx = shortestDx(guardX - c.x), gdy = shortestDy(guardY - c.y);
+                if (Math.hypot(gdx, gdy) > 12) {
+                  c.heading = Math.atan2(gdy, gdx);
+                  speedMult *= 1.24;
+                } else {
+                  c.heading = Math.atan2(shortestDy(nearestPred.y - c.y), shortestDx(nearestPred.x - c.x));
+                  speedMult *= 0.32;
+                  c.attackTimer = Math.max(c.attackTimer || 0, 0.45);
+                }
+                c.herdRole = 'Herd Defender';
+                c.behavior = '🛡️ Forming Defensive Herd Ring vs ' + nearestPred.dna.commonName;
+                herdDefended = true;
+              }
+            }
+          }
+
+          if (herdDefended) {
+            // Handled by Defensive Herd Ring above!
+          } else if (dna.canBurrow && szNow <= 0.74 && dna.habitat === 'land') {
             c.inBurrow = true;
             c.burrowTimer = 3.2;
             speedMult *= 0.12;
@@ -11345,6 +11586,8 @@
           hornOffset: (c.isCustomCreature && Array.isArray(c.hornOffset)) ? c.hornOffset : undefined,
           hornRot: (c.isCustomCreature && Array.isArray(c.hornRot)) ? c.hornRot : undefined,
           hornScale: (c.isCustomCreature && isFinite(c.hornScale)) ? c.hornScale : undefined,
+          pattern: c.pattern !== undefined ? c.pattern : undefined,
+          patternSeed: c.patternSeed !== undefined ? c.patternSeed : undefined,
           fishTierMin: c.fishTierMin,
           fishTierMax: c.fishTierMax
         });
@@ -15736,7 +15979,8 @@
             cam.possessJumpZ = Math.min(78, cam.possessJumpZ + dt * 66);
             pc.treeClimbZ = cam.possessJumpZ;
           } else if (cam.possessJumpZ <= 0.5) {
-            cam.possessJumpVel = (pc.dna.habitat === 'water' ? 54 : 50) / Math.sqrt(world.gravity || 1.0);
+            var moonG = getLunarTideAndGravityState().moonGravMult;
+            cam.possessJumpVel = (pc.dna.habitat === 'water' ? 54 : 50) / Math.sqrt((world.gravity || 1.0) * moonG);
             if (pc.dna.habitat === 'water') {
               combatEffects.push({ x: pc.x, y: pc.y, color: '#bae6fd', r: 10, alpha: 0.95, kind: 'splash' });
             }
@@ -15749,7 +15993,7 @@
           }
         } else {
           cam.possessJumpZ += cam.possessJumpVel * dt;
-          cam.possessJumpVel -= 125 * (world.gravity || 1.0) * dt;
+          cam.possessJumpVel -= 125 * (world.gravity || 1.0) * getLunarTideAndGravityState().moonGravMult * dt;
           if (cam.possessJumpZ < 0) { cam.possessJumpZ = 0; cam.possessJumpVel = 0; }
           pc.treeClimbZ = cam.possessJumpZ;
         }
@@ -16463,9 +16707,12 @@
         ctx.restore();
       }
 
-      // 2. Shimmering Aurora Borealis Curtains (powered by Magnetosphere!)
+      // 2. Shimmering Aurora Borealis Curtains (powered by Magnetosphere + Polar/Winter Season boost!)
       if (world.showAuroras && world.magnetosphere > 30 && dayFactor < 0.72 && horizonY > 40) {
-        var aurAlpha = clamp((0.72 - dayFactor) / 0.55, 0, 1) * clamp((world.magnetosphere - 25) / 75, 0, 1) * (1 - stormDark * 0.5);
+        var camLatNorm = Math.abs((cam.streetY / MAP_H) - 0.5) * 2.0;
+        var curSeas = getCurrentSeasonInfo(cam.streetY);
+        var polarSeasonBoost = (curSeas.isWinter ? 1.38 : 1.0) * (camLatNorm > 0.45 ? 1.25 : 0.92);
+        var aurAlpha = clamp(((0.72 - dayFactor) / 0.55) * ((world.magnetosphere - 25) / 75) * polarSeasonBoost, 0, 1) * (1 - stormDark * 0.5);
         ctx.save();
         ctx.beginPath();
         ctx.rect(0, 0, screenW, Math.max(0, horizonY));
@@ -24013,6 +24260,19 @@
     if (wValEl) {
       wValEl.textContent = wMap[state.activeWeather] || wMap.clear;
     }
+    var sValEl = document.getElementById('hudSeason');
+    if (sValEl) {
+      var sInfHud = getCurrentSeasonInfo(cam.streetY);
+      var tInfHud = getLunarTideAndGravityState();
+      sValEl.textContent = sInfHud.label + (tInfHud.enabled && tInfHud.strength > 0 ? (' · 🌊 ' + tInfHud.tideLabel) : '');
+    }
+    var tStatEl = document.getElementById('gValTideStatus');
+    if (tStatEl) {
+      var tInfG = getLunarTideAndGravityState();
+      tStatEl.textContent = tInfG.enabled
+        ? ('Active: ' + tInfG.tideLabel + ' · Effective Jump Gravity ' + ((world.gravity || 1.0) * tInfG.moonGravMult).toFixed(2) + 'g')
+        : 'Disabled: Steady sea level & standard planetary gravity.';
+    }
     var gWMode = document.getElementById('gValWeatherMode');
     if (gWMode) gWMode.textContent = world.weatherMode.toUpperCase();
 
@@ -25290,7 +25550,7 @@
     return /\b(dinosaur|theropod|sauropod|ornithischian|ceratops|stegosaur|ankylosaur|hadrosaur|pterosaur|plesiosaur|pliosaur|mosasaur|ichthyosaur|synapsid|genus|species|extinct|prehistoric|fossil|cretaceous|jurassic|triassic|cambrian|devonian|permian|pleistocene|mammal|reptile|amphibian|bird|avian|fish|shark|whale|cetacean|dolphin|cephalopod|squid|octopus|arthropod|insect|arachnid|spider|scorpion|crustacean|mollusk|animal|fauna|predator|carnivore|herbivore|omnivore|marine|aquatic|dragon|mythological|legendary\s+creature|cryptid)\b/.test(combined);
   }
 
-  function renderOnlineRefBox(status, intel, queryUsed) {
+  function renderOnlineRefBox(status, intel, queryUsed, vision) {
     var refBox = document.getElementById('aiOnlineRefBox');
     if (!refBox) return;
     if (status === 'loading') {
@@ -25300,19 +25560,23 @@
         '</div>';
     } else if (status === 'found' && intel) {
       var thumbHtml = intel.thumbnail
-        ? '<img src="' + escapeAiHtml(intel.thumbnail) + '" alt="" style="width:46px; height:46px; object-fit:cover; border-radius:7px; border:1px solid rgba(56,189,248,0.4); flex-shrink:0;">'
+        ? '<img src="' + escapeAiHtml(intel.thumbnail) + '" alt="' + escapeAiHtml(intel.title) + '" style="width:78px; height:78px; object-fit:contain; background:rgba(8,4,14,0.85); border-radius:7px; border:1px solid rgba(229,195,134,0.5); flex-shrink:0;">'
         : '';
-      var shortEx = (intel.extract || '').length > 155 ? intel.extract.slice(0, 152) + '...' : (intel.extract || '');
+      var shortEx = (intel.extract || '').length > 130 ? intel.extract.slice(0, 127) + '...' : (intel.extract || '');
       var urlHtml = intel.url
         ? ' <a href="' + escapeAiHtml(intel.url) + '" target="_blank" rel="noopener" style="color:#38bdf8; text-decoration:underline; font-size:10px;">Wikipedia ↗</a>'
+        : '';
+      var swHtml = (vision && typeof renderRefSwatchesHtml === 'function')
+        ? ('<div style="margin-top:4px; font-size:9px;">' + renderRefSwatchesHtml(vision) + '</div>')
         : '';
       refBox.innerHTML =
         '<div style="display:flex; gap:8px; align-items:flex-start; padding:7px 9px; border-radius:9px; background:rgba(14,165,233,0.12); border:1px solid rgba(56,189,248,0.42);">' +
           thumbHtml +
           '<div style="min-width:0; flex:1;">' +
-            '<div style="font-size:11px; font-weight:700; color:#bae6fd; margin-bottom:2px;">🌐 Online Reference: ' + escapeAiHtml(intel.title) + urlHtml + '</div>' +
+            '<div style="font-size:11px; font-weight:700; color:#bae6fd; margin-bottom:2px;">🖼️ Wiki Reference: ' + escapeAiHtml(intel.title) + urlHtml + '</div>' +
             (intel.description ? '<div style="font-size:10px; color:#7dd3fc; margin-bottom:2px;">' + escapeAiHtml(intel.description) + '</div>' : '') +
-            '<div style="font-size:10.5px; color:#cbd5e1; line-height:1.35;">' + escapeAiHtml(shortEx) + '</div>' +
+            '<div style="font-size:10px; color:#cbd5e1; line-height:1.3;">' + escapeAiHtml(shortEx) + '</div>' +
+            swHtml +
           '</div>' +
         '</div>';
     } else if (status === 'nomatch') {
@@ -25352,36 +25616,62 @@
       callback(null, 'offline', subj);
     }, 5500);
 
-    var searchUrl = 'https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encodeURIComponent(subj) + '&srlimit=5&format=json&origin=*';
-    fetch(searchUrl)
-      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .then(function (data) {
+    // 1. Try direct Wikipedia page title FIRST (e.g. "Stegosaurus" -> Stegosaurus, never "Apex (dinosaur)"!), then fall back to search!
+    var directUrl = 'https://en.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(subj.replace(/\s+/g, '_'));
+    fetch(directUrl)
+      .then(function (rd) { return rd.ok ? rd.json() : null; })
+      .then(function (dSum) {
         if (timedOut) return null;
-        var hits = (data && data.query && data.query.search) ? data.query.search : [];
-        var chosenTitle = null;
-        for (var i = 0; i < hits.length; i++) {
-          var snip = (hits[i].snippet || '').replace(/<[^>]+>/g, ' ');
-          if (isBiologicalWikiEntry(hits[i].title, snip)) {
-            chosenTitle = hits[i].title;
-            break;
-          }
+        if (dSum && dSum.title && dSum.type !== 'disambiguation' && isBiologicalWikiEntry(dSum.title, (dSum.description || '') + ' ' + (dSum.extract || ''))) {
+          return dSum.title;
         }
-        // Retry with "animal OR dinosaur" hint if first search returned movies/brands (e.g. "jaguar" -> car)
-        if (!chosenTitle && hits.length > 0) {
-          return fetch('https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encodeURIComponent(subj + ' animal OR dinosaur OR species') + '&srlimit=4&format=json&origin=*')
-            .then(function (r2) { return r2.ok ? r2.json() : null; })
-            .then(function (d2) {
-              var hits2 = (d2 && d2.query && d2.query.search) ? d2.query.search : [];
-              for (var j = 0; j < hits2.length; j++) {
-                var snip2 = (hits2[j].snippet || '').replace(/<[^>]+>/g, ' ');
-                if (isBiologicalWikiEntry(hits2[j].title, snip2)) {
-                  return hits2[j].title;
+        var searchUrl = 'https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encodeURIComponent(subj) + '&srlimit=5&format=json&origin=*';
+        return fetch(searchUrl)
+          .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+          .then(function (data) {
+            if (timedOut) return null;
+            var hits = (data && data.query && data.query.search) ? data.query.search : [];
+            var chosenTitle = null;
+            var subjLow = subj.toLowerCase();
+            for (var ex = 0; ex < hits.length; ex++) {
+              var exSnip = (hits[ex].snippet || '').replace(/<[^>]+>/g, ' ');
+              if (hits[ex].title && hits[ex].title.toLowerCase() === subjLow && isBiologicalWikiEntry(hits[ex].title, exSnip)) {
+                chosenTitle = hits[ex].title;
+                break;
+              }
+            }
+            if (!chosenTitle) {
+              for (var i = 0; i < hits.length; i++) {
+                var snip = (hits[i].snippet || '').replace(/<[^>]+>/g, ' ');
+                if (isBiologicalWikiEntry(hits[i].title, snip) && hits[i].title.toLowerCase().indexOf(subjLow.split(' ')[0]) !== -1) {
+                  chosenTitle = hits[i].title;
+                  break;
                 }
               }
-              return null;
-            });
-        }
-        return chosenTitle;
+            }
+            if (!chosenTitle) {
+              for (var i2 = 0; i2 < hits.length; i2++) {
+                var snip2 = (hits[i2].snippet || '').replace(/<[^>]+>/g, ' ');
+                if (isBiologicalWikiEntry(hits[i2].title, snip2)) {
+                  chosenTitle = hits[i2].title;
+                  break;
+                }
+              }
+            }
+            if (!chosenTitle && hits.length > 0) {
+              return fetch('https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encodeURIComponent(subj + ' animal OR dinosaur OR species') + '&srlimit=4&format=json&origin=*')
+                .then(function (r2) { return r2.ok ? r2.json() : null; })
+                .then(function (d2) {
+                  var hits2 = (d2 && d2.query && d2.query.search) ? d2.query.search : [];
+                  for (var j = 0; j < hits2.length; j++) {
+                    var snip3 = (hits2[j].snippet || '').replace(/<[^>]+>/g, ' ');
+                    if (isBiologicalWikiEntry(hits2[j].title, snip3)) return hits2[j].title;
+                  }
+                  return null;
+                });
+            }
+            return chosenTitle;
+          });
       })
       .then(function (bestTitle) {
         if (timedOut) return null;
@@ -25407,10 +25697,29 @@
               description: sum.description || '',
               extract: sum.extract || '',
               thumbnail: (sum.thumbnail && sum.thumbnail.source) ? sum.thumbnail.source : '',
+              originalImage: (sum.originalimage && sum.originalimage.source) ? sum.originalimage.source : ((sum.thumbnail && sum.thumbnail.source) ? sum.thumbnail.source : ''),
               url: (sum.content_urls && sum.content_urls.desktop && sum.content_urls.desktop.page) ? sum.content_urls.desktop.page : ('https://en.wikipedia.org/wiki/' + encodeURIComponent(sum.title.replace(/ /g, '_')))
             };
-            aiOnlineCache[cacheKey] = intel;
-            callback(intel, 'found', subj);
+            // Fetch richer plaintext Wikipedia extract + backup pageimage thumbnail in parallel
+            var extUrl = 'https://en.wikipedia.org/w/api.php?action=query&prop=extracts|pageimages&explaintext=1&exchars=2200&pithumbsize=420&titles=' + encodeURIComponent(sum.title) + '&format=json&origin=*';
+            return fetch(extUrl)
+              .then(function (re) { return re.ok ? re.json() : null; })
+              .then(function (ed) {
+                if (ed && ed.query && ed.query.pages) {
+                  var pks = Object.keys(ed.query.pages);
+                  var pg = pks.length ? ed.query.pages[pks[0]] : null;
+                  if (pg && pg.extract) intel.fullExtract = pg.extract;
+                  if (pg && pg.thumbnail && pg.thumbnail.source && !intel.thumbnail) {
+                    intel.thumbnail = pg.thumbnail.source;
+                  }
+                }
+                aiOnlineCache[cacheKey] = intel;
+                callback(intel, 'found', subj);
+              })
+              .catch(function () {
+                aiOnlineCache[cacheKey] = intel;
+                callback(intel, 'found', subj);
+              });
           });
       })
       .catch(function () {
@@ -26349,6 +26658,59 @@
     baseDna.aiRefined = false;
     baseDna.isAiCreated = true;
     baseDna.evoTier = baseDna.evoTier || 4;
+    // Actually sculpt custom 3D Wikipedia parts onto Creature Lab creatures too (respects Sculpt All Parts toggle)!
+    if (world.aiSculptCustomParts !== false && typeof sculptWikiCustomParts === 'function' && window.AnimalModels && window.AnimalModels.CustomParts) {
+      try {
+        var labMode = baseDna.habitat === 'water' ? 'fish' : ((baseDna.legs >= 6) ? 'insect' : 'land');
+        var labRaw = txt + ' ' + ((onlineIntel && onlineIntel.title) || '') + ' ' + ((onlineIntel && (onlineIntel.fullExtract || onlineIntel.extract)) || '');
+        var curCfg = baseDna.genisleConfig || { mode: labMode, stage: 'stage_8', seed: Math.abs(Math.round((baseDna.hue || 100) * 97)) || 4242, sizeScale: baseDna.size || 1.0 };
+        var labNeeded = {
+          body: true,
+          neck: labMode === 'land' && !/\b(frog|toad|penguin|seal|walrus)\b/i.test(txt),
+          head: labMode !== 'fish',
+          ear:  (labMode === 'land' && !baseDna.wings && !/\b(dinosaur|tyrannosaur|t-rex|triceratops|stegosaur|spinosaur|ankylosaur|raptor|crocodile|alligator|lizard|snake|frog|toad|turtle|tortoise|penguin|seal|walrus|dragon|wyvern|bird|eagle|owl|hawk|peacock|peafowl|flamingo|duck)\b/i.test(txt)) || (labMode === 'insect' && !/\b(spider|tarantula|scorpion)\b/i.test(txt)),
+          horn: /\b(antler|deer|elk|moose|reindeer|caribou|stag|rhino|rhinoceros|bull|bison|ram|goat|antelope|gazelle|giraffe|dragon|wyvern)\b/i.test(txt) && !/\b(elephant|mammoth|triceratops|stegosaur|ankylosaur|walrus)\b/i.test(txt),
+          leg:  labMode !== 'fish',
+          arm:  !!baseDna.wings || !!curCfg.includeArms || /\b(penguin|seal|sea lion|walrus|sea turtle|tyrannosaur|t-rex|spinosaur|kangaroo|gorilla|ape|mantis|scorpion|crab)\b/i.test(txt),
+          eye:  true,
+          tail: labMode === 'fish' || !/\b(ape|gorilla|chimpanzee|orangutan|frog|toad|koala|hamster|spider|tarantula|beetle|ant|bee|butterfly|mantis|crab)\b/i.test(txt)
+        };
+        if (!labNeeded.neck) curCfg.neckId = 'none';
+        if (!labNeeded.ear)  curCfg.earId  = 'none';
+        if (!labNeeded.horn) curCfg.hornId = 'none';
+        if (!labNeeded.arm)  { curCfg.armId = 'none'; curCfg.includeArms = false; }
+        if (!labNeeded.tail) curCfg.tailId = 'none';
+        var labSculpt = sculptWikiCustomParts(txt, (onlineIntel && onlineIntel.title) || baseDna.commonName, labRaw, {
+          body: curCfg.bodyId || 'body_0001',
+          neck: curCfg.neckId || 'neck_0025',
+          head: curCfg.headId || 'head_0001',
+          ear:  curCfg.earId  || 'ear_0025',
+          horn: curCfg.hornId || 'horn_0003',
+          leg:  curCfg.forelegId || 'leg_0001',
+          arm:  curCfg.armId || (baseDna.wings ? 'arm_0801' : 'arm_0101'),
+          eye:  curCfg.eyeId || 'eye_0001',
+          tail: curCfg.tailId || 'tail_0001'
+        }, labMode, labNeeded, !!baseDna.wings);
+        if (labSculpt && labSculpt.sculptedLabels.length) {
+          var cp = labSculpt.customPartIds;
+          if (cp.body) curCfg.bodyId = cp.body;
+          if (cp.neck) curCfg.neckId = cp.neck;
+          if (cp.head) curCfg.headId = cp.head;
+          if (cp.ear)  curCfg.earId = cp.ear;
+          if (cp.horn) curCfg.hornId = cp.horn;
+          if (cp.leg)  { curCfg.forelegId = cp.leg; curCfg.hindlegId = cp.leg; }
+          if (cp.arm)  { curCfg.armId = cp.arm; curCfg.includeArms = true; }
+          if (cp.eye)  curCfg.eyeId = cp.eye;
+          if (cp.tail) curCfg.tailId = cp.tail;
+          curCfg.pattern = (typeof detectWikiBodyPattern === 'function') ? detectWikiBodyPattern(txt + ' ' + ((onlineIntel && onlineIntel.title) || ''), labRaw, null) : 'countershade';
+          curCfg.patternSeed = curCfg.seed || 4242;
+          curCfg.isCustomCreature = true;
+          baseDna.genisleConfig = curCfg;
+          baseDna.wikiSculptedParts = labSculpt.sculptedLabels.slice();
+          invalidateGenisleModelCache();
+        }
+      } catch (eLabWiki) {}
+    }
     return baseDna;
   }
 
@@ -26428,6 +26790,21 @@
         aiPreviewDna = synthesizeCreatureFromPrompt(promptTxt, customName, intel);
         aiScanFlash = 1.0;
         renderAiCreatureSummary();
+        if (intel.thumbnail && typeof analyzeWikiReferenceImage === 'function') {
+          analyzeWikiReferenceImage(intel.thumbnail, promptTxt + ' ' + intel.title, function (vision) {
+            if (seq !== aiFetchSeq || !vision) return;
+            renderOnlineRefBox(status, intel, qUsed, vision);
+            if (aiPreviewDna && aiPreviewDna.genisleConfig && vision.palette) {
+              var fixedBi = /\b(bald eagle|giant panda|panda|zebra|penguin|peacock|peafowl|flamingo)\b/i.test(promptTxt + ' ' + intel.title) && !/\bred panda\b/i.test(promptTxt);
+              if (!fixedBi) {
+                aiPreviewDna.genisleConfig.palette = Object.assign({}, aiPreviewDna.genisleConfig.palette || {}, vision.palette);
+              }
+              invalidateGenisleModelCache();
+              aiScanFlash = 1.0;
+              renderAiCreatureSummary();
+            }
+          });
+        }
       }
       if (onDone) onDone(aiPreviewDna);
     });
@@ -31319,6 +31696,8 @@
     preset: null,
     legMode: 'quadruped',
     diet: 'herbivore',
+    pattern: 'none',
+    patternSeed: 4242,
     sizeScale: 1.15,
     stretchX: 1.0,
     stretchY: 1.0,
@@ -32146,55 +32525,788 @@
     playGameSfx('chime');
   };
 
-  // --- AI & WIKIPEDIA CREATURE CREATOR IN WORKSHOP ---
-  function wsBuildCreatureFromAiText(query, wikiTitle, wikiExtract) {
+  // --- WIKIPEDIA REFERENCE IMAGE VISION ANALYZER (EXTRACTS REAL PHOTO COLORS & SILHOUETTE!) ---
+  var wsWikiVisionCache = {};
+  var wsLastWikiIntel = null;
+  var wsLastWikiVision = null;
+  var wsRefPipHiddenByUser = false;
+
+  function rgbToHexSafe(r, g, b) {
+    var h = function (v) { return Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0'); };
+    return '#' + h(r) + h(g) + h(b);
+  }
+
+  function analyzeWikiReferenceImage(imgUrl, subjectText, callback) {
+    if (!imgUrl) { callback(null); return; }
+    var subj = String(subjectText || '').toLowerCase();
+    var cKey = imgUrl + '|' + subj.slice(0, 40);
+    if (wsWikiVisionCache[cKey] !== undefined) {
+      callback(wsWikiVisionCache[cKey]);
+      return;
+    }
+    var done = false;
+    function finish(res) {
+      if (done) return;
+      done = true;
+      wsWikiVisionCache[cKey] = res;
+      callback(res);
+    }
+    var timer = setTimeout(function () { finish(null); }, 4200);
+    var img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.referrerPolicy = 'no-referrer';
+    img.onload = function () {
+      clearTimeout(timer);
+      try {
+        var natW = img.naturalWidth || img.width || 64;
+        var natH = img.naturalHeight || img.height || 64;
+        var cw = 72;
+        var ch = Math.max(36, Math.min(96, Math.round(72 * (natH / Math.max(1, natW)))));
+        var cv = document.createElement('canvas');
+        cv.width = cw; cv.height = ch;
+        var ctx = cv.getContext('2d');
+        ctx.drawImage(img, 0, 0, cw, ch);
+        var data = ctx.getImageData(0, 0, cw, ch).data;
+
+        // 1. Sample outer 3px border ring to model background colors (sky, foliage, white backdrop)
+        var bgBuckets = {};
+        for (var y = 0; y < ch; y++) {
+          for (var x = 0; x < cw; x++) {
+            if (x >= 3 && x < cw - 3 && y >= 3 && y < ch - 3) continue;
+            var bi = (y * cw + x) * 4;
+            if (data[bi + 3] < 120) continue;
+            var qr = (data[bi] >> 4), qg = (data[bi + 1] >> 4), qb = (data[bi + 2] >> 4);
+            var bk = qr + ',' + qg + ',' + qb;
+            if (!bgBuckets[bk]) bgBuckets[bk] = { r: 0, g: 0, b: 0, n: 0 };
+            bgBuckets[bk].r += data[bi]; bgBuckets[bk].g += data[bi + 1]; bgBuckets[bk].b += data[bi + 2]; bgBuckets[bk].n++;
+          }
+        }
+        var bgList = Object.keys(bgBuckets).map(function (k) {
+          var v = bgBuckets[k];
+          return { r: v.r / v.n, g: v.g / v.n, b: v.b / v.n, n: v.n };
+        }).sort(function (a, b) { return b.n - a.n; }).slice(0, 4);
+
+        // 2. Build foreground subject mask
+        var fgMask = new Uint8Array(cw * ch);
+        var fgCount = 0;
+        var xMin = Math.floor(cw * 0.08), xMax = Math.ceil(cw * 0.92);
+        var yMin = Math.floor(ch * 0.08), yMax = Math.ceil(ch * 0.92);
+        for (var fy = yMin; fy < yMax; fy++) {
+          for (var fx = xMin; fx < xMax; fx++) {
+            var pi = (fy * cw + fx) * 4;
+            if (data[pi + 3] < 140) continue;
+            var r = data[pi], g = data[pi + 1], b = data[pi + 2];
+            var minD = 999;
+            for (var bgi = 0; bgi < bgList.length; bgi++) {
+              var bg = bgList[bgi];
+              var d = Math.hypot(r - bg.r, g - bg.g, b - bg.b);
+              if (d < minD) minD = d;
+            }
+            var nx = (fx / cw - 0.5) * 2.0, ny = (fy / ch - 0.5) * 2.0;
+            var cent = Math.max(0, 1 - Math.hypot(nx, ny));
+            if (minD > 42 || (minD > 24 && cent > 0.35)) {
+              fgMask[fy * cw + fx] = 1;
+              fgCount++;
+            }
+          }
+        }
+        // Fallback for tightly cropped portraits where subject fills borders
+        if (fgCount < cw * ch * 0.08) {
+          fgCount = 0;
+          for (var fy2 = 0; fy2 < ch; fy2++) {
+            for (var fx2 = 0; fx2 < cw; fx2++) {
+              var dx = (fx2 / cw - 0.5) / 0.34, dy = (fy2 / ch - 0.5) / 0.34;
+              if (dx * dx + dy * dy <= 1.0) {
+                var pi2 = (fy2 * cw + fx2) * 4;
+                if (data[pi2 + 3] >= 140) { fgMask[fy2 * cw + fx2] = 1; fgCount++; }
+              }
+            }
+          }
+        }
+
+        // 3. Robust foreground bounding box (5th..95th percentile so stray noise pixels don't skew aspect!)
+        var rowCnt = new Int32Array(ch), colCnt = new Int32Array(cw);
+        for (var sy = 0; sy < ch; sy++) {
+          for (var sx = 0; sx < cw; sx++) {
+            if (fgMask[sy * cw + sx]) { rowCnt[sy]++; colCnt[sx]++; }
+          }
+        }
+        var fgMinX = cw, fgMaxX = 0, fgMinY = ch, fgMaxY = 0;
+        var acc = 0, loT = fgCount * 0.04, hiT = fgCount * 0.96;
+        for (var cxI = 0; cxI < cw; cxI++) {
+          acc += colCnt[cxI];
+          if (acc >= loT && cxI < fgMinX) fgMinX = cxI;
+          if (acc <= hiT && cxI > fgMaxX) fgMaxX = cxI;
+        }
+        acc = 0;
+        for (var cyI = 0; cyI < ch; cyI++) {
+          acc += rowCnt[cyI];
+          if (acc >= loT && cyI < fgMinY) fgMinY = cyI;
+          if (acc <= hiT && cyI > fgMaxY) fgMaxY = cyI;
+        }
+        var fgW = Math.max(4, fgMaxX - fgMinX + 1);
+        var fgH = Math.max(4, fgMaxY - fgMinY + 1);
+        var aspect = fgW / fgH;
+        var fill = Math.min(1, fgCount / Math.max(1, fgW * fgH));
+
+        // 4. Quantized foreground color clustering with upper / middle / lower regional weights!
+        var allowBrightGreen = /\b(frog|toad|iguana|chameleon|lizard|gecko|mantis|grasshopper|locust|cricket|snake|viper|crocodile|alligator|turtle|tortoise|parrot|macaw|peacock|peafowl|stegosaur|triceratops|dinosaur|dragon|green|emerald)\b/.test(subj);
+        var allowSkyBlue = /\b(peacock|peafowl|macaw|jay|kingfisher|whale|dolphin|shark|fish|marlin|sailfish|butterfly|dragonfly|blue)\b/.test(subj);
+        var allowPureWhite = /\b(polar bear|arctic|snowy|swan|beluga|panda|zebra|penguin|bald eagle|white|albino|seagull|stork|crane|rabbit|hare|sheep)\b/.test(subj);
+        var clusters = {};
+        for (var py = fgMinY; py <= fgMaxY; py++) {
+          var relY = (py - fgMinY) / fgH;
+          for (var px = fgMinX; px <= fgMaxX; px++) {
+            if (!fgMask[py * cw + px]) continue;
+            var pIdx = (py * cw + px) * 4;
+            var rr = data[pIdx], gg = data[pIdx + 1], bb = data[pIdx + 2];
+            var lum = 0.299 * rr + 0.587 * gg + 0.114 * bb;
+            var maxC = Math.max(rr, gg, bb), minC = Math.min(rr, gg, bb);
+            var sat = maxC > 0 ? (maxC - minC) / maxC : 0;
+            // Ignore extreme pure-white museum/sky cutouts unless animal is actually white
+            if (!allowPureWhite && lum > 242 && sat < 0.08) continue;
+            var w = 1.0;
+            if (!allowBrightGreen && gg > rr + 24 && gg > bb + 22 && sat > 0.25) w *= 0.12;
+            if (!allowSkyBlue && bb > rr + 38 && bb > gg + 12 && sat > 0.24) w *= 0.12;
+            // Center pixels carry higher confidence
+            var cnx = (px - (fgMinX + fgW * 0.5)) / (fgW * 0.5);
+            var cny = (py - (fgMinY + fgH * 0.5)) / (fgH * 0.5);
+            w *= (1.35 - Math.min(0.65, Math.hypot(cnx, cny) * 0.45));
+
+            var ck = Math.floor(rr / 24) + ',' + Math.floor(gg / 24) + ',' + Math.floor(bb / 24);
+            if (!clusters[ck]) clusters[ck] = { r: 0, g: 0, b: 0, w: 0, upW: 0, midW: 0, loW: 0, sat: 0, lum: 0 };
+            var cl = clusters[ck];
+            cl.r += rr * w; cl.g += gg * w; cl.b += bb * w;
+            cl.w += w; cl.sat += sat * w; cl.lum += lum * w;
+            if (relY <= 0.36) cl.upW += w;
+            else if (relY >= 0.64) cl.loW += w;
+            else cl.midW += w;
+          }
+        }
+        var cList = Object.keys(clusters).map(function (k) {
+          var v = clusters[k];
+          return {
+            r: v.r / v.w, g: v.g / v.w, b: v.b / v.w,
+            w: v.w, upW: v.upW, midW: v.midW, loW: v.loW,
+            sat: v.sat / v.w, lum: v.lum / v.w,
+            hex: rgbToHexSafe(v.r / v.w, v.g / v.w, v.b / v.w)
+          };
+        }).filter(function (c) { return c.w > 2; });
+
+        if (!cList.length) { finish(null); return; }
+
+        // Primary = strongest body/core color
+        cList.sort(function (a, b) { return (b.midW * 1.4 + b.w) - (a.midW * 1.4 + a.w); });
+        var prim = cList[0];
+
+        // Crown / Head = strongest upper-region color (prefer distinct if strongly present, else slightly darker/richer)
+        var upSorted = cList.slice().sort(function (a, b) { return b.upW - a.upW; });
+        var crown = upSorted[0];
+        if (Math.hypot(crown.r - prim.r, crown.g - prim.g, crown.b - prim.b) < 22 && upSorted.length > 1 && upSorted[1].upW > prim.upW * 0.32) {
+          crown = upSorted[1];
+        }
+
+        // Secondary / Belly = lighter or lower-region cluster distinct from primary
+        var secCand = cList.filter(function (c) {
+          return Math.hypot(c.r - prim.r, c.g - prim.g, c.b - prim.b) > 26 && c.lum >= prim.lum - 10;
+        }).sort(function (a, b) { return (b.loW * 1.5 + b.w * 0.6 + (b.lum - prim.lum) * 0.4) - (a.loW * 1.5 + a.w * 0.6 + (a.lum - prim.lum) * 0.4); });
+        var secHex = secCand.length ? secCand[0].hex : rgbToHexSafe(
+          prim.r + (235 - prim.r) * 0.38,
+          prim.g + (230 - prim.g) * 0.38,
+          prim.b + (218 - prim.b) * 0.38
+        );
+
+        // Stripe / Markings = darkest distinct cluster
+        var darkCand = cList.filter(function (c) {
+          return Math.hypot(c.r - prim.r, c.g - prim.g, c.b - prim.b) > 22 && c.lum < prim.lum - 12;
+        }).sort(function (a, b) { return (b.w * 1.2 - b.lum * 0.25) - (a.w * 1.2 - a.lum * 0.25); });
+        var stripeHex = darkCand.length ? darkCand[0].hex : rgbToHexSafe(prim.r * 0.56, prim.g * 0.56, prim.b * 0.56);
+
+        // Horn / Beak / Accent = warmest bright accent if visible, else clean ivory
+        var warmCand = cList.filter(function (c) {
+          return c.lum > 110 && c.sat > 0.32 && c.r > c.b + 30;
+        }).sort(function (a, b) { return (b.sat * 80 + b.w) - (a.sat * 80 + a.w); });
+        var hornHex = warmCand.length && warmCand[0].w > 6 ? warmCand[0].hex : '#e4dcc8';
+        var hoofHex = darkCand.length ? rgbToHexSafe(darkCand[0].r * 0.72, darkCand[0].g * 0.72, darkCand[0].b * 0.72) : rgbToHexSafe(prim.r * 0.44, prim.g * 0.44, prim.b * 0.44);
+
+        // Extract 8-station longitudinal foreground silhouette contour straight from the Wikipedia photo!
+        var photoProfile = [];
+        var nSlices = 8;
+        for (var siP = 0; siP < nSlices; siP++) {
+          var sx0 = Math.floor(fgMinX + (siP / nSlices) * fgW);
+          var sx1 = Math.max(sx0 + 1, Math.floor(fgMinX + ((siP + 1) / nSlices) * fgW));
+          var sMinY = ch, sMaxY = 0, sHit = 0;
+          for (var py2 = fgMinY; py2 <= fgMaxY; py2++) {
+            for (var px2 = sx0; px2 < sx1 && px2 < cw; px2++) {
+              if (fgMask[py2 * cw + px2]) {
+                if (py2 < sMinY) sMinY = py2;
+                if (py2 > sMaxY) sMaxY = py2;
+                sHit++;
+              }
+            }
+          }
+          if (sHit > 0) {
+            var slH = (sMaxY - sMinY + 1) / fgH;
+            var slMid = 1 - (((sMinY + sMaxY) * 0.5 - fgMinY) / fgH);
+            photoProfile.push({ h: clamp(slH, 0.15, 1.0), mid: clamp(slMid, 0.15, 0.85) });
+          } else {
+            photoProfile.push({ h: 0.55, mid: 0.50 });
+          }
+        }
+        // Detect high-contrast striped / spotted texture directly from pixel edge variance inside the foreground!
+        var hEdges = 0, vEdges = 0, fgPairs = 0;
+        for (var ey = fgMinY + 1; ey < fgMaxY - 1; ey++) {
+          for (var ex = fgMinX + 1; ex < fgMaxX - 1; ex++) {
+            if (!fgMask[ey * cw + ex]) continue;
+            var eIdx = (ey * cw + ex) * 4;
+            var eLum = 0.299 * data[eIdx] + 0.587 * data[eIdx + 1] + 0.114 * data[eIdx + 2];
+            if (fgMask[ey * cw + (ex + 1)]) {
+              var rIdx = (ey * cw + (ex + 1)) * 4;
+              var rLum = 0.299 * data[rIdx] + 0.587 * data[rIdx + 1] + 0.114 * data[rIdx + 2];
+              if (Math.abs(eLum - rLum) > 28) hEdges++;
+              fgPairs++;
+            }
+            if (fgMask[(ey + 1) * cw + ex]) {
+              var dIdx = ((ey + 1) * cw + ex) * 4;
+              var dLum = 0.299 * data[dIdx] + 0.587 * data[dIdx + 1] + 0.114 * data[dIdx + 2];
+              if (Math.abs(eLum - dLum) > 28) vEdges++;
+            }
+          }
+        }
+        var hRate = hEdges / Math.max(1, fgPairs);
+        var vRate = vEdges / Math.max(1, fgPairs);
+        var patternHint = 'countershade';
+        if (hRate > 0.24 && hRate > vRate * 1.18) patternHint = 'tiger_stripes';
+        else if (hRate > 0.20 && vRate > 0.20) patternHint = 'leopard_spots';
+
+        // Safe silhouette nudges matching the photo's real proportions
+        var stretchX = aspect > 1.38 ? clamp(1.0 + (aspect - 1.30) * 0.18, 1.04, 1.18) : (aspect < 0.88 ? clamp(0.92 + (aspect - 0.65) * 0.2, 0.88, 0.96) : 1.0);
+        var stretchY = aspect < 0.88 ? clamp(1.04 + (0.90 - aspect) * 0.32, 1.05, 1.18) : (aspect > 1.48 ? 0.92 : 1.0);
+        var bulgeDelta = fill > 0.62 ? 0.10 : (fill < 0.44 ? -0.04 : 0);
+        var shapeTag = (aspect > 1.38 ? 'Elongated' : (aspect < 0.88 ? 'Tall' : 'Balanced')) + ' (' + aspect.toFixed(2) + 'x) · ' + (fill > 0.62 ? 'Bulky' : (fill < 0.44 ? 'Sleek' : 'Medium'));
+
+        finish({
+          palette: {
+            primary: prim.hex,
+            secondary: secHex,
+            crown: crown.hex,
+            stripe: stripeHex,
+            horn: hornHex,
+            hoof: hoofHex,
+            eye: prim.lum < 85 ? '#d4a63a' : '#181c22'
+          },
+          swatches: [
+            { label: 'Body', hex: prim.hex },
+            { label: 'Belly', hex: secHex },
+            { label: 'Crown', hex: crown.hex },
+            { label: 'Mark', hex: stripeHex },
+            { label: 'Accent', hex: hornHex }
+          ],
+          aspect: aspect,
+          fill: fill,
+          stretchX: stretchX,
+          stretchY: stretchY,
+          bulgeDelta: bulgeDelta,
+          photoProfile: photoProfile,
+          patternHint: patternHint,
+          shapeTag: shapeTag
+        });
+      } catch (eVis) {
+        finish(null);
+      }
+    };
+    img.onerror = function () {
+      clearTimeout(timer);
+      finish(null);
+    };
+    img.src = imgUrl;
+  }
+
+  function renderRefSwatchesHtml(vision) {
+    if (!vision || !vision.swatches) {
+      return '<span style="color:#94a3b8;">Wikipedia reference photo loaded</span>';
+    }
+    var sw = vision.swatches.map(function (s) {
+      return '<span title="' + s.label + ': ' + s.hex + '" style="display:inline-block; width:11px; height:11px; border-radius:2px; background:' + s.hex + '; border:1px solid rgba(255,255,255,0.35); vertical-align:middle; margin-right:2px;"></span>';
+    }).join('');
+    return '<div style="display:flex; align-items:center; justify-content:space-between; gap:4px; flex-wrap:wrap;">' +
+      '<span>' + sw + '</span>' +
+      '<span style="color:#86efac; font-weight:700;">Matched ✓</span>' +
+    '</div>' +
+    '<div style="color:#94a3b8; margin-top:2px;">Silhouette: ' + escapeAiHtml(vision.shapeTag || 'Balanced') + '</div>';
+  }
+
+  window.wsToggleRefPip = function (forceState) {
+    var pip = document.getElementById('wsTurntableRefPip');
+    if (!pip) return;
+    var show = (forceState !== undefined) ? !!forceState : (pip.style.display === 'none');
+    if (show && (!wsLastWikiIntel || !wsLastWikiIntel.thumbnail)) return;
+    wsRefPipHiddenByUser = !show;
+    pip.style.display = show ? 'block' : 'none';
+  };
+
+  function wsShowWikiReference(intel, vision) {
+    wsLastWikiIntel = intel || null;
+    wsLastWikiVision = vision || null;
+    var box = document.getElementById('wsCAiRefBox');
+    var img = document.getElementById('wsCAiRefImg');
+    var tit = document.getElementById('wsCAiRefTitle');
+    var lnk = document.getElementById('wsCAiRefLink');
+    var mat = document.getElementById('wsCAiRefMatch');
+    var pip = document.getElementById('wsTurntableRefPip');
+    var pImg = document.getElementById('wsPipImg');
+    var pTit = document.getElementById('wsPipTitle');
+    var pSw = document.getElementById('wsPipSwatches');
+
+    if (!intel || !intel.thumbnail) {
+      if (box) box.style.display = 'none';
+      if (pip) pip.style.display = 'none';
+      return;
+    }
+    var swHtml = renderRefSwatchesHtml(vision);
+    if (box) box.style.display = 'block';
+    if (img && img.src !== intel.thumbnail) img.src = intel.thumbnail;
+    if (tit) tit.textContent = '🖼️ ' + intel.title;
+    if (lnk) lnk.href = intel.url || '#';
+    if (mat) mat.innerHTML = swHtml;
+
+    if (pImg && pImg.src !== intel.thumbnail) pImg.src = intel.thumbnail;
+    if (pTit) pTit.textContent = '🖼️ ' + intel.title;
+    if (pSw) pSw.innerHTML = swHtml;
+    if (pip && !wsRefPipHiddenByUser) pip.style.display = 'block';
+  }
+
+  // --- AUTOMATIC 3D BODY PATTERN DETECTOR FOR AI & WIKIPEDIA MODE ---
+  function detectWikiBodyPattern(subjectText, rawText, refVision) {
+    var s = String(subjectText || '').toLowerCase();
+    var r = String(rawText || '').toLowerCase();
+    // Check Giraffe BEFORE okapi/zebra (Giraffe's Wikipedia lead mentions "closest relative is the okapi"!)
+    if (/\b(giraffe)\b/.test(s)) return 'giraffe_patches';
+    if (/\b(zebra|okapi)\b/.test(s)) return 'zebra_stripes';
+    if (/\b(tiger|thylacine|tabby|numbat|chipmunk|badger)\b/.test(s)) return 'tiger_stripes';
+    if (/\b(giant panda|ailuropoda|panda)\b/.test(s) && !/\b(red panda)\b/.test(s)) return 'panda_blocks';
+    if (/\b(leopard|cheetah|jaguar|ocelot|hyena|dalmatian|serval|snow leopard|lynx)\b/.test(s)) return 'leopard_spots';
+    if (/\b(deer|fawn|axis|whale shark|tapir|chital)\b/.test(s)) return 'dappled_fawn';
+    if (/\b(wolf|fox|coyote|jackal|dingo|wolverine|red panda)\b/.test(s)) return 'saddle_back';
+    if (/\b(crocodile|alligator|caiman|gharial|stegosaur\w*|triceratops|ceratops\w*|tyrannosaur\w*|t-rex|spinosaur\w*|ankylosaur\w*|velociraptor|dinosaur|lizard|iguana|komodo|chameleon|gecko|dragon|wyvern|turtle|tortoise)\b/.test(s)) return 'marbled_scales';
+    if (/\b(shark|hammerhead|orca|killer whale|dolphin|whale|narwhal|penguin|seal|walrus|eagle|hawk|falcon|owl|lion|elephant|mammoth|bear|hippo|rhino|horse|camel|bison|kangaroo|peacock|peafowl|flamingo|duck|platypus)\b/.test(s)) return 'countershade';
+    if (/\b(striped|stripes|banded)\b/.test(r)) return 'tiger_stripes';
+    if (/\b(spotted|spots|rosettes|speckled)\b/.test(r)) return 'leopard_spots';
+    if (refVision && refVision.patternHint) return refVision.patternHint;
+    return 'countershade';
+  }
+
+  window.wsSetCreaturePattern = function (patKey) {
+    wsCreature.pattern = patKey || 'none';
+    wsRebuildCreature();
+    playGameSfx('click');
+  };
+
+  window.wsShuffleCreaturePattern = function () {
+    wsCreature.patternSeed = ((wsCreature.patternSeed || 4242) + 137) % 99991 + 1;
+    if (!wsCreature.pattern || wsCreature.pattern === 'none') wsCreature.pattern = 'tiger_stripes';
+    wsRebuildCreature();
+    playGameSfx('click');
+  };
+
+  // --- AI & WIKIPEDIA FROM-SCRATCH PRESET-STYLE PART SCULPTOR ---
+  // Builds every active body part FROM COMPLETE SCRATCH (like Presets!) fitted directly to the Wikipedia photo silhouette!
+  function sculptWikiCustomParts(query, wikiTitle, wikiText, baseIds, mode, neededSlots, hasWings, refVision) {
     var AM = window.AnimalModels;
-    if (!AM) return;
+    var emptyOut = { customPartIds: { body: null, neck: null, head: null, ear: null, horn: null, leg: null, arm: null, eye: null, tail: null }, sculptedLabels: [] };
+    if (!AM || !AM.CustomParts) return emptyOut;
+    if (world && world.aiSculptCustomParts === false) return emptyOut;
+
+    var needed = neededSlots || { body: true, neck: true, head: mode !== 'fish', ear: mode !== 'fish', horn: false, leg: mode !== 'fish', arm: !!hasWings, eye: true, tail: true };
+    var raw = (String(query || '') + ' ' + String(wikiTitle || '') + ' ' + String(wikiText || '')).toLowerCase();
+    var subject = (String(query || '') + ' ' + String(wikiTitle || '') + ' ' + String(wikiText || '').slice(0, 260)).toLowerCase();
+    var shortName = String(wikiTitle || query || 'Wiki Animal').replace(/\s*\([^)]*\)\s*/g, '').trim().slice(0, 20);
+    var slug = shortName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 18) || 'animal';
+    var vBulge = (refVision && isFinite(refVision.bulgeDelta)) ? refVision.bulgeDelta : 0;
+    var photoProf = (refVision && Array.isArray(refVision.photoProfile)) ? refVision.photoProfile : null;
+
+    var outIds = { body: null, neck: null, head: null, ear: null, horn: null, leg: null, arm: null, eye: null, tail: null };
+    var labels = [];
+
+    function savePart(slot, role, labelSuffix, cfg) {
+      if (!needed[slot]) return;
+      if (outIds[slot]) return;
+      var effRole = (slot === 'arm' && hasWings) ? 'wing' : role;
+      var id = 'custom_' + effRole + '_wiki_' + slug;
+      var c = Object.assign({}, cfg || {});
+      var sSpec = Object.assign({}, c.scratchSpec || {});
+      if (slot === 'body' && photoProf && !sSpec.photoProfile) sSpec.photoProfile = photoProf;
+      var mergedCfg = Object.assign({
+        id: id,
+        name: shortName + ' ' + labelSuffix,
+        role: effRole,
+        basePartId: (baseIds && baseIds[slot]) || AM.CustomParts.ROLE_META[effRole].defaultBase,
+        sx: 1.0, sy: 1.0, sz: 1.0, twist: 0, bulge: 0,
+        bumps: [],
+        features: [],
+        customColor: null,
+        customSecondaryColor: null,
+        customCrownColor: null,
+        customStripeColor: null,
+        fromScratch: true,
+        scratchSpec: sSpec,
+        isWikiPart: true
+      }, c);
+      mergedCfg.fromScratch = true;
+      mergedCfg.scratchSpec = sSpec;
+      if (slot === 'body' && vBulge) {
+        mergedCfg.bulge = clamp((mergedCfg.bulge || 0) + vBulge, -0.25, 0.45);
+      }
+      var saved = AM.CustomParts.save(mergedCfg);
+      if (saved && saved.id) {
+        outIds[slot] = saved.id;
+        labels.push(labelSuffix);
+      }
+    }
+
+    // Species-tailored FROM-SCRATCH anatomical blueprints (matching how presets are sculpted!)
+    if (/\b(elephant|mammoth|mastodon|proboscidean)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Pillar Body',  { scratchSpec: { bodyKind: 'elephant_pillar', len: 1.30, chestH: 0.42, chestW: 0.34, rumpH: 0.36, rumpW: 0.32 } });
+      savePart('neck', 'neck', 'Scratch Thick Neck',   { scratchSpec: { neckKind: 'thick_pillar', neckLen: 0.28, baseR: 0.19 } });
+      savePart('head', 'head', 'Scratch Trunk & Tusks',{ scratchSpec: { headKind: 'elephant' } });
+      savePart('ear',  'ear',  'Scratch Fan Ears',     { scratchSpec: { earKind: 'elephant_fan' } });
+      savePart('leg',  'leg',  'Scratch Pillar Legs',  { scratchSpec: { legKind: 'pillar', legH: 1.04 } });
+      savePart('tail', 'tail', 'Scratch Tufted Tail',  { scratchSpec: { tailKind: 'tufted' } });
+    } else if (/\b(triceratops|ceratops\w*|styracosaur\w*|torosaur\w*|pentaceratops)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Armored Torso',{ scratchSpec: { bodyKind: 'dino_ceratops', len: 1.26, chestH: 0.38, chestW: 0.32 } });
+      savePart('neck', 'neck', 'Scratch Armored Neck', { scratchSpec: { neckKind: 'thick_pillar', neckLen: 0.26, baseR: 0.18 } });
+      savePart('head', 'head', 'Scratch Frill & 3-Horn',{ scratchSpec: { headKind: 'triceratops' } });
+      savePart('leg',  'leg',  'Scratch Pillar Legs',  { scratchSpec: { legKind: 'pillar', legH: 0.90 } });
+      savePart('tail', 'tail', 'Scratch Heavy Tail',   { scratchSpec: { tailKind: 'heavy_dino' } });
+    } else if (/\b(stegosaur\w*|kentrosaur\w*|thagomizer)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Plated Torso', { scratchSpec: { bodyKind: 'dino_stego', len: 1.32, chestH: 0.36, chestW: 0.28, rumpH: 0.40 } });
+      savePart('neck', 'neck', 'Scratch Low Neck',     { scratchSpec: { neckKind: 'tapered_low', neckLen: 0.36, baseR: 0.11 } });
+      savePart('head', 'head', 'Scratch Small Head',   { scratchSpec: { headKind: 'dino_small' } });
+      savePart('leg',  'leg',  'Scratch Stout Legs',   { scratchSpec: { legKind: 'pillar', legH: 0.92 } });
+      savePart('tail', 'tail', 'Scratch Thagomizer',   { scratchSpec: { tailKind: 'stego_thagomizer' } });
+    } else if (/\b(spinosaur\w*|dimetrodon|ouranosaur\w*)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Sail Torso',   { scratchSpec: { bodyKind: 'dino_spino', len: 1.36, chestH: 0.34, chestW: 0.25 } });
+      savePart('neck', 'neck', 'Scratch S-Neck',       { scratchSpec: { neckKind: 'swan_s_curve', neckLen: 0.56, baseR: 0.12 } });
+      savePart('head', 'head', 'Scratch Croc Jaws',    { scratchSpec: { headKind: 'croc_jaw' } });
+      savePart('leg',  'leg',  'Scratch Theropod Legs',{ scratchSpec: { legKind: 'theropod_hind', legH: 1.08 } });
+      savePart('arm',  'arm',  'Scratch Clawed Arms',  { scratchSpec: { armKind: 'primate_arm' } });
+      savePart('tail', 'tail', 'Scratch Paddle Tail',  { scratchSpec: { tailKind: 'heavy_dino' } });
+    } else if (/\b(ankylosaur\w*|euoplocephalus)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Armored Shell',{ scratchSpec: { bodyKind: 'dino_ankylo', len: 1.24, chestH: 0.30, chestW: 0.36 } });
+      savePart('neck', 'neck', 'Scratch Short Neck',   { scratchSpec: { neckKind: 'tapered_low', neckLen: 0.24, baseR: 0.13 } });
+      savePart('head', 'head', 'Scratch Box Head',     { scratchSpec: { headKind: 'dino_small' } });
+      savePart('leg',  'leg',  'Scratch Low Legs',     { scratchSpec: { legKind: 'sprawl', legH: 0.64 } });
+      savePart('tail', 'tail', 'Scratch Bone Club',    { scratchSpec: { tailKind: 'ankylo_club' } });
+    } else if (/\b(turtle|tortoise|terrapin|armadillo|glyptodon)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Domed Shell',  { scratchSpec: { bodyKind: 'turtle_shell', len: 1.08, chestH: 0.32, chestW: 0.34 } });
+      savePart('neck', 'neck', 'Scratch Turtle Neck',  { scratchSpec: { neckKind: 'tapered_low', neckLen: 0.28, baseR: 0.09 } });
+      savePart('head', 'head', 'Scratch Beaked Head',  { scratchSpec: { headKind: 'dino_small' } });
+      savePart('leg',  'leg',  'Scratch Shell Legs',   { scratchSpec: { legKind: 'sprawl', legH: 0.56 } });
+      savePart('tail', 'tail', 'Scratch Stub Tail',    { scratchSpec: { tailKind: 'short_stub' } });
+      if (/\b(sea turtle|leatherback|loggerhead|hawksbill|flipper)\b/.test(subject)) {
+        savePart('arm', 'arm', 'Scratch Swim Flippers',{ scratchSpec: { armKind: 'flipper' } });
+      }
+    } else if (/\b(lion|lioness)\b/.test(subject) && !/\b(sea lion|antlion)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Feline Torso', { scratchSpec: { bodyKind: 'feline_muscular', len: 1.22, chestH: 0.33, chestW: 0.24 } });
+      savePart('neck', 'neck', 'Scratch Mane Neck',    { scratchSpec: { neckKind: 'thick_pillar', neckLen: 0.34, baseR: 0.15 } });
+      savePart('head', 'head', 'Scratch Royal Mane',   { scratchSpec: { headKind: 'lion_mane' } });
+      savePart('ear',  'ear',  'Scratch Feline Ears',  { scratchSpec: { earKind: 'feline_tri' } });
+      savePart('leg',  'leg',  'Scratch Pounce Legs',  { scratchSpec: { legKind: 'paw_muscular', legH: 0.96 } });
+      savePart('tail', 'tail', 'Scratch Tufted Tail',  { scratchSpec: { tailKind: 'tufted' } });
+    } else if (/\b(tiger|leopard|cheetah|jaguar|panther|cougar|puma|ocelot|lynx)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Big-Cat Torso',{ scratchSpec: { bodyKind: 'feline_muscular', len: 1.26, chestH: 0.32, chestW: 0.23 } });
+      savePart('neck', 'neck', 'Scratch Lithe Neck',   { scratchSpec: { neckKind: 'standard', neckLen: 0.34, baseR: 0.13 } });
+      savePart('head', 'head', 'Scratch Feline Skull', { scratchSpec: { headKind: 'panda_bear' } });
+      savePart('ear',  'ear',  'Scratch Feline Ears',  { scratchSpec: { earKind: 'feline_tri' } });
+      savePart('leg',  'leg',  'Scratch Hunter Legs',  { scratchSpec: { legKind: 'paw_muscular', legH: 0.98 } });
+      savePart('tail', 'tail', 'Scratch Long Tail',    { scratchSpec: { tailKind: 'heavy_dino' } });
+    } else if (/\b(giant panda|ailuropoda|panda)\b/.test(subject) && !/\b(red panda)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Panda Torso',  { scratchSpec: { bodyKind: 'bear_panda', len: 1.14, chestH: 0.38, chestW: 0.32 } });
+      savePart('neck', 'neck', 'Scratch Black Neck',   { scratchSpec: { neckKind: 'thick_pillar', neckLen: 0.26, baseR: 0.16 }, customColor: '#181c24' });
+      savePart('head', 'head', 'Scratch Panda Head',   { scratchSpec: { headKind: 'panda_bear' }, customColor: '#f2f5f9', customSecondaryColor: '#e2e8f0' });
+      savePart('ear',  'ear',  'Scratch Black Ears',   { scratchSpec: { earKind: 'round_bear' }, customColor: '#181c24' });
+      savePart('leg',  'leg',  'Scratch Black Legs',   { scratchSpec: { legKind: 'paw_muscular', legH: 0.88 }, customColor: '#181c24' });
+      savePart('eye',  'eye',  'Scratch Panda Patches',{ scratchSpec: { eyeKind: 'panda_patch' } });
+      savePart('tail', 'tail', 'Scratch Stub Tail',    { scratchSpec: { tailKind: 'short_stub' }, customColor: '#f2f5f9' });
+    } else if (/\b(eagle|hawk|falcon|owl|condor|vulture|albatross|osprey|raven|crow|parrot|macaw)\b/.test(subject)) {
+      var isBaldEagle = /\b(bald eagle|haliaeetus leucocephalus)\b/.test(subject);
+      savePart('body', 'body', 'Scratch Avian Body',   { scratchSpec: { bodyKind: 'bird_keeled', len: 0.96, chestH: 0.29, chestW: 0.22 }, customColor: isBaldEagle ? '#3b2619' : null, customSecondaryColor: isBaldEagle ? '#4e3424' : null });
+      savePart('neck', 'neck', 'Scratch Avian Neck',   { scratchSpec: { neckKind: 'avian_short', neckLen: 0.26, baseR: 0.10 }, customColor: isBaldEagle ? '#f8fafc' : null, customSecondaryColor: isBaldEagle ? '#e2e8f0' : null });
+      savePart('head', 'head', 'Scratch Hooked Beak',  { scratchSpec: { headKind: isBaldEagle ? 'bald_eagle' : 'raptor_bird' }, customColor: isBaldEagle ? '#f8fafc' : null, customSecondaryColor: isBaldEagle ? '#e2e8f0' : null });
+      savePart('leg',  'leg',  'Scratch Taloned Legs', { scratchSpec: { legKind: 'raptor_talon', legH: 0.68 }, customColor: isBaldEagle ? '#d99a1e' : null });
+      savePart('arm',  'wing', 'Scratch Pinion Wings', { scratchSpec: { armKind: 'feathered_wing' }, customColor: isBaldEagle ? '#352216' : null, customSecondaryColor: isBaldEagle ? '#4f3524' : null });
+      savePart('eye',  'eye',  'Scratch Raptor Eyes',  { scratchSpec: { eyeKind: 'raptor_fierce' } });
+      savePart('tail', 'tail', 'Scratch Rudder Tail',  { scratchSpec: { tailKind: 'bird_rudder' }, customColor: isBaldEagle ? '#f8fafc' : null, customSecondaryColor: isBaldEagle ? '#e2e8f0' : null });
+    } else if (/\b(peacock|peafowl|turkey|bird-of-paradise|lyrebird)\b/.test(subject)) {
+      var isPf = /\b(peacock|peafowl)\b/.test(subject);
+      savePart('body', 'body', 'Scratch Plumed Body',  { scratchSpec: { bodyKind: 'bird_keeled', len: 0.98, chestH: 0.28, chestW: 0.22 }, customColor: isPf ? '#0f766e' : null });
+      savePart('neck', 'neck', 'Scratch Regal Neck',   { scratchSpec: { neckKind: 'swan_s_curve', neckLen: 0.64, baseR: 0.088 }, customColor: isPf ? '#1d4ed8' : null });
+      savePart('head', 'head', 'Scratch Crested Head', { scratchSpec: { headKind: 'peacock_crest' }, customColor: isPf ? '#1d4ed8' : null });
+      savePart('leg',  'leg',  'Scratch Bird Legs',    { scratchSpec: { legKind: 'raptor_talon', legH: 0.78 } });
+      savePart('arm',  'wing', 'Scratch Plumed Wings', { scratchSpec: { armKind: 'feathered_wing' }, customColor: isPf ? '#0d9488' : null });
+      savePart('tail', 'tail', 'Scratch Plume Fan',    { scratchSpec: { tailKind: 'peacock_fan' } });
+    } else if (/\b(hammerhead|cephalofoil)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Hammerhead',   { scratchSpec: { bodyKind: 'fish_hammerhead', len: 1.62, chestH: 0.28, chestW: 0.22 } });
+      savePart('tail', 'tail', 'Scratch Shark Fluke',  { scratchSpec: { tailKind: 'shark_fluke' } });
+    } else if (/\b(narwhal)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Narwhal Hull', { scratchSpec: { bodyKind: 'fish_narwhal', len: 1.56, chestH: 0.32, chestW: 0.28 } });
+      savePart('tail', 'tail', 'Scratch Whale Fluke',  { scratchSpec: { tailKind: 'whale_fluke' } });
+    } else if (mode === 'fish') {
+      var isWhale = /\b(whale|orca|killer whale|dolphin|beluga)\b/.test(subject);
+      var isShark = /\b(shark|megalodon)\b/.test(subject);
+      savePart('body', 'body', isShark ? 'Scratch Shark Hull' : 'Scratch Fish Hull', { scratchSpec: { bodyKind: (isShark || isWhale) ? 'fish_shark' : 'fish_torpedo', len: 1.56, chestH: 0.30, chestW: 0.24 } });
+      savePart('tail', 'tail', isWhale ? 'Scratch Whale Fluke' : 'Scratch Caudal Fin', { scratchSpec: { tailKind: isWhale ? 'whale_fluke' : 'shark_fluke' } });
+    } else if (/\b(tyrannosaur\w*|t-rex|t\. rex|giganotosaur\w*|allosaur\w*|carnotaur\w*)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Theropod Body',{ scratchSpec: { bodyKind: 'dino_theropod', len: 1.32, chestH: 0.38, chestW: 0.28 } });
+      savePart('neck', 'neck', 'Scratch Heavy Neck',   { scratchSpec: { neckKind: 'thick_pillar', neckLen: 0.42, baseR: 0.16 } });
+      savePart('head', 'head', 'Scratch T-Rex Jaws',   { scratchSpec: { headKind: 'trex_jaw' } });
+      savePart('leg',  'leg',  'Scratch Hind Legs',    { scratchSpec: { legKind: 'theropod_hind', legH: 1.16 } });
+      savePart('arm',  'arm',  'Scratch Tiny Arms',    { scratchSpec: { armKind: 'trex_tiny' } });
+      savePart('tail', 'tail', 'Scratch Balance Tail', { scratchSpec: { tailKind: 'heavy_dino' } });
+    } else if (/\b(giraffe|sauropod\w*|brachiosaur\w*|diplodocus|apatosaur\w*)\b/.test(subject)) {
+      var isGir = /\b(giraffe)\b/.test(subject);
+      savePart('body', 'body', 'Scratch Sloped Torso', { scratchSpec: { bodyKind: 'giraffe_sloped', len: 1.18, chestH: 0.36, chestW: 0.25 } });
+      savePart('neck', 'neck', 'Scratch Tall Neck',    { scratchSpec: { neckKind: 'giraffe_tall', neckLen: 1.32, baseR: 0.115 } });
+      savePart('head', 'head', 'Scratch Browser Head', { scratchSpec: { headKind: isGir ? 'herbivore_long' : 'dino_small' } });
+      savePart('ear',  'ear',  'Scratch Leaf Ears',    { scratchSpec: { earKind: 'pointed_tall' } });
+      savePart('horn', 'horn', 'Scratch Ossicones',    { scratchSpec: { hornKind: 'ossicones' } });
+      savePart('leg',  'leg',  'Scratch Tall Legs',    { scratchSpec: { legKind: isGir ? 'hooved_slender' : 'pillar', legH: 1.34 } });
+      savePart('tail', 'tail', 'Scratch Tufted Tail',  { scratchSpec: { tailKind: isGir ? 'tufted' : 'heavy_dino' } });
+    } else if (/\b(deer|elk|moose|reindeer|caribou|stag|wapiti)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Cervid Torso', { scratchSpec: { bodyKind: 'canine_agile', len: 1.16, chestH: 0.30, chestW: 0.22 } });
+      savePart('neck', 'neck', 'Scratch Cervid Neck',  { scratchSpec: { neckKind: 'standard', neckLen: 0.56, baseR: 0.105 } });
+      savePart('head', 'head', 'Scratch Deer Head',    { scratchSpec: { headKind: 'herbivore_long' } });
+      savePart('ear',  'ear',  'Scratch Alert Ears',   { scratchSpec: { earKind: 'pointed_tall' } });
+      savePart('horn', 'horn', 'Scratch Antlers',      { scratchSpec: { hornKind: 'antlers' } });
+      savePart('leg',  'leg',  'Scratch Hooved Legs',  { scratchSpec: { legKind: 'hooved_slender', legH: 1.14 } });
+      savePart('tail', 'tail', 'Scratch White Tail',   { scratchSpec: { tailKind: 'short_stub' } });
+    } else if (/\b(zebra|horse|pony|donkey|unicorn)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Equine Torso', { scratchSpec: { bodyKind: 'canine_agile', len: 1.24, chestH: 0.34, chestW: 0.24 } });
+      savePart('neck', 'neck', 'Scratch Equine Neck',  { scratchSpec: { neckKind: 'standard', neckLen: 0.58, baseR: 0.125 } });
+      savePart('head', 'head', 'Scratch Equine Head',  { scratchSpec: { headKind: 'herbivore_long' } });
+      savePart('ear',  'ear',  'Scratch Equine Ears',  { scratchSpec: { earKind: 'pointed_tall' } });
+      savePart('leg',  'leg',  'Scratch Hooved Legs',  { scratchSpec: { legKind: 'hooved_slender', legH: 1.16 } });
+      savePart('tail', 'tail', 'Scratch Flowing Tail', { scratchSpec: { tailKind: 'tufted' } });
+    } else if (/\b(camel|dromedary|bactrian|bison|buffalo|zebu)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Humped Torso', { scratchSpec: { bodyKind: 'camel_humped', len: 1.24, chestH: 0.36, chestW: 0.28 } });
+      savePart('neck', 'neck', 'Scratch Curved Neck',  { scratchSpec: { neckKind: /\b(camel|dromedary|bactrian)\b/.test(subject) ? 'swan_s_curve' : 'thick_pillar', neckLen: /\b(camel|dromedary|bactrian)\b/.test(subject) ? 0.74 : 0.36 } });
+      savePart('head', 'head', 'Scratch Desert Head',  { scratchSpec: { headKind: 'herbivore_long' } });
+      savePart('leg',  'leg',  'Scratch Hooved Legs',  { scratchSpec: { legKind: 'hooved_slender', legH: 1.16 } });
+      savePart('tail', 'tail', 'Scratch Tufted Tail',  { scratchSpec: { tailKind: 'tufted' } });
+    } else if (/\b(platypus|duck|mallard|goose|swan|spoonbill)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Water Body',   { scratchSpec: { bodyKind: /\b(platypus)\b/.test(subject) ? 'croc_low' : 'bird_keeled', len: 1.06, chestH: 0.28, chestW: 0.26 } });
+      savePart('head', 'head', 'Scratch Flat Bill',    { scratchSpec: { headKind: 'duck_bill' } });
+      savePart('tail', 'tail', /\b(platypus)\b/.test(subject) ? 'Scratch Paddle Tail' : 'Scratch Rudder Tail', { scratchSpec: { tailKind: /\b(platypus)\b/.test(subject) ? 'paddle_flat' : 'bird_rudder' } });
+    } else if (/\b(flamingo|toucan|pelican|ibis|hornbill|heron|stork|crane)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Wader Body',   { scratchSpec: { bodyKind: 'bird_keeled', len: 0.94, chestH: 0.26, chestW: 0.20 } });
+      savePart('neck', 'neck', 'Scratch S-Neck',       { scratchSpec: { neckKind: 'swan_s_curve', neckLen: 0.88, baseR: 0.075 } });
+      savePart('head', 'head', 'Scratch Curved Beak',  { scratchSpec: { headKind: 'flamingo_beak' } });
+      savePart('leg',  'leg',  'Scratch Stilt Legs',   { scratchSpec: { legKind: 'hooved_slender', legH: 1.32 } });
+      savePart('arm',  'wing', 'Scratch Wader Wings',  { scratchSpec: { armKind: 'feathered_wing' } });
+      savePart('tail', 'tail', 'Scratch Short Fan',    { scratchSpec: { tailKind: 'bird_rudder' } });
+    } else if (/\b(penguin|seal|sea lion|walrus)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Diver Torso',  { scratchSpec: { bodyKind: /\b(penguin)\b/.test(subject) ? 'penguin_upright' : 'bear_panda', len: 1.02, chestH: 0.34, chestW: 0.28 } });
+      savePart('head', 'head', 'Scratch Diver Head',   { scratchSpec: { headKind: /\b(penguin)\b/.test(subject) ? 'raptor_bird' : 'panda_bear' } });
+      savePart('arm',  'arm',  'Scratch Swim Flippers',{ scratchSpec: { armKind: 'flipper' } });
+      savePart('leg',  'leg',  'Scratch Diver Feet',   { scratchSpec: { legKind: 'sprawl', legH: 0.50 } });
+    } else if (/\b(kangaroo|wallaby|jerboa)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Upright Body', { scratchSpec: { bodyKind: 'kangaroo_upright', len: 1.06, chestH: 0.30, chestW: 0.24 } });
+      savePart('head', 'head', 'Scratch Snout Head',   { scratchSpec: { headKind: 'herbivore_long' } });
+      savePart('ear',  'ear',  'Scratch Tall Ears',    { scratchSpec: { earKind: 'pointed_tall' } });
+      savePart('leg',  'leg',  'Scratch Hopping Legs', { scratchSpec: { legKind: 'theropod_hind', legH: 1.14 } });
+      savePart('arm',  'arm',  'Scratch Forepaws',     { scratchSpec: { armKind: 'trex_tiny' } });
+      savePart('tail', 'tail', 'Scratch Balance Tail', { scratchSpec: { tailKind: 'heavy_dino' } });
+    } else if (/\b(dragon|wyvern)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Dragon Torso', { scratchSpec: { bodyKind: 'dino_theropod', len: 1.34, chestH: 0.34, chestW: 0.28 } });
+      savePart('neck', 'neck', 'Scratch Dragon Neck',  { scratchSpec: { neckKind: 'swan_s_curve', neckLen: 0.78, baseR: 0.125 } });
+      savePart('head', 'head', 'Scratch Dragon Skull', { scratchSpec: { headKind: 'dragon_head' } });
+      savePart('horn', 'horn', 'Scratch Dragon Horns', { scratchSpec: { hornKind: 'dragon_swept' } });
+      savePart('arm',  'wing', 'Scratch Dragon Wings', { scratchSpec: { armKind: 'dragon_wing' } });
+      savePart('leg',  'leg',  'Scratch Clawed Legs',  { scratchSpec: { legKind: 'paw_muscular', legH: 1.02 } });
+      savePart('tail', 'tail', 'Scratch Whip Tail',    { scratchSpec: { tailKind: 'heavy_dino' } });
+    } else if (/\b(crocodile|alligator|caiman|gharial)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Armored Body', { scratchSpec: { bodyKind: 'croc_low', len: 1.36, chestH: 0.26, chestW: 0.30 } });
+      savePart('neck', 'neck', 'Scratch Low Neck',     { scratchSpec: { neckKind: 'tapered_low', neckLen: 0.28, baseR: 0.14 } });
+      savePart('head', 'head', 'Scratch Croc Jaws',    { scratchSpec: { headKind: 'croc_jaw' } });
+      savePart('leg',  'leg',  'Scratch Swamp Legs',   { scratchSpec: { legKind: 'sprawl', legH: 0.62 } });
+      savePart('tail', 'tail', 'Scratch Swim Tail',    { scratchSpec: { tailKind: 'heavy_dino' } });
+    } else if (/\b(scorpion)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Arachnid Body',{ scratchSpec: { bodyKind: 'insect_segmented', len: 1.06, chestH: 0.22, chestW: 0.26 } });
+      savePart('head', 'head', 'Scratch Cephalon',     { scratchSpec: { headKind: 'dino_small' } });
+      savePart('leg',  'leg',  'Scratch Arachnid Legs',{ scratchSpec: { legKind: 'insect_jointed', legH: 0.62 } });
+      savePart('arm',  'arm',  'Scratch Pincers',      { scratchSpec: { armKind: 'pincer' } });
+      savePart('tail', 'tail', 'Scratch Stinger Tail', { scratchSpec: { tailKind: 'scorpion_stinger' } });
+    } else if (/\b(wolf|fox|dog|coyote|jackal|hyena)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Canine Torso', { scratchSpec: { bodyKind: 'canine_agile', len: 1.18, chestH: 0.31, chestW: 0.22 } });
+      savePart('neck', 'neck', 'Scratch Canine Neck',  { scratchSpec: { neckKind: 'standard', neckLen: 0.36, baseR: 0.12 } });
+      savePart('head', 'head', 'Scratch Canine Snout', { scratchSpec: { headKind: 'canine' } });
+      savePart('ear',  'ear',  'Scratch Pointed Ears', { scratchSpec: { earKind: 'pointed_tall' } });
+      savePart('leg',  'leg',  'Scratch Runner Legs',  { scratchSpec: { legKind: 'paw_muscular', legH: 0.96 } });
+      savePart('tail', 'tail', 'Scratch Bushy Tail',   { scratchSpec: { tailKind: 'bushy' } });
+    } else if (/\b(bear|grizzly|polar bear)\b/.test(subject)) {
+      savePart('body', 'body', 'Scratch Heavy Bear',   { scratchSpec: { bodyKind: 'bear_panda', len: 1.24, chestH: 0.40, chestW: 0.34 } });
+      savePart('neck', 'neck', 'Scratch Heavy Neck',   { scratchSpec: { neckKind: 'thick_pillar', neckLen: 0.30, baseR: 0.17 } });
+      savePart('head', 'head', 'Scratch Bear Skull',   { scratchSpec: { headKind: 'panda_bear' } });
+      savePart('ear',  'ear',  'Scratch Round Ears',   { scratchSpec: { earKind: 'round_bear' } });
+      savePart('leg',  'leg',  'Scratch Heavy Legs',   { scratchSpec: { legKind: 'paw_muscular', legH: 0.92 } });
+      savePart('tail', 'tail', 'Scratch Stub Tail',    { scratchSpec: { tailKind: 'short_stub' } });
+    }
+
+    // Universal From-Scratch Completion Pass: ensures EVERY remaining active/needed slot is built FROM SCRATCH!
+    var isHeavy = /\b(heavy|bulky|stout|stocky|massive|thickset|round|rotund|plump|bear|hippo|rhino|bison|elephant|mammoth)\b/.test(raw);
+    var isSleek = !isHeavy && /\b(slender|lithe|agile|graceful|elongated|sleek|fast|streamlined|cheetah|fox|wolf|deer|gazelle|horse)\b/.test(raw);
+    var isSquat = !isHeavy && /\b(flat|flattened|low-slung|squat|broad|crocodile|lizard|frog|toad|turtle)\b/.test(raw);
+
+    if (needed.body && !outIds.body) {
+      savePart('body', 'body', 'Scratch Photo Body', {
+        scratchSpec: {
+          bodyKind: mode === 'insect' ? 'insect_segmented' : (isHeavy ? 'bear_panda' : (isSquat ? 'croc_low' : (isSleek ? 'canine_agile' : 'generic_photo'))),
+          len: isSleek ? 1.26 : (isHeavy ? 1.18 : 1.12),
+          chestH: isHeavy ? 0.38 : (isSquat ? 0.24 : 0.31),
+          chestW: isHeavy ? 0.32 : (isSquat ? 0.30 : 0.23)
+        }
+      });
+    }
+    if (needed.neck && !outIds.neck) {
+      savePart('neck', 'neck', 'Scratch Neck', { scratchSpec: { neckKind: /\b(long neck|tall neck|swan|heron)\b/.test(raw) ? 'swan_s_curve' : (isHeavy ? 'thick_pillar' : 'standard') } });
+    }
+    if (needed.head && !outIds.head) {
+      var autoHK = /\b(long snout|narrow snout|wolf|fox)\b/.test(raw) ? 'canine' : (/\b(flat bill|duck)\b/.test(raw) ? 'duck_bill' : (/\b(hooked beak|eagle|hawk|owl)\b/.test(raw) ? 'raptor_bird' : 'generic_photo'));
+      savePart('head', 'head', 'Scratch Head', { scratchSpec: { headKind: autoHK } });
+    }
+    if (needed.ear && !outIds.ear) {
+      savePart('ear', 'ear', 'Scratch Ears', { scratchSpec: { earKind: mode === 'insect' ? 'antenna' : (isHeavy ? 'round_bear' : 'pointed_tall') } });
+    }
+    if (needed.horn && !outIds.horn) {
+      savePart('horn', 'horn', 'Scratch Horns', { scratchSpec: { hornKind: 'bovid_curved' } });
+    }
+    if (needed.leg && !outIds.leg) {
+      savePart('leg', 'leg', 'Scratch Legs', { scratchSpec: { legKind: mode === 'insect' ? 'insect_jointed' : (isHeavy ? 'pillar' : (isSquat ? 'sprawl' : (isSleek ? 'hooved_slender' : 'paw_muscular'))) } });
+    }
+    if (needed.arm && !outIds.arm) {
+      savePart('arm', hasWings ? 'wing' : 'arm', hasWings ? 'Scratch Wings' : 'Scratch Arms', { scratchSpec: { armKind: hasWings ? 'feathered_wing' : (mode === 'insect' ? 'pincer' : 'primate_arm') } });
+    }
+    if (needed.eye && !outIds.eye) {
+      savePart('eye', 'eye', 'Scratch Eyes', { scratchSpec: { eyeKind: mode === 'insect' ? 'compound' : 'expressive' } });
+    }
+    if (needed.tail && !outIds.tail) {
+      savePart('tail', 'tail', 'Scratch Tail', { scratchSpec: { tailKind: mode === 'fish' ? 'shark_fluke' : (/\b(bushy|fox|wolf|squirrel)\b/.test(raw) ? 'bushy' : 'heavy_dino') } });
+    }
+
+    return { customPartIds: outIds, sculptedLabels: labels };
+  }
+
+  window.wsToggleAiSculptParts = function () {
+    world.aiSculptCustomParts = (world.aiSculptCustomParts === false) ? true : false;
+    var btn = document.getElementById('wsCBtnAiSculptToggle');
+    if (btn) {
+      btn.textContent = world.aiSculptCustomParts ? '🗿 Sculpt All Parts: ON' : '🗿 Sculpt All Parts: OFF';
+      btn.classList.toggle('active', !!world.aiSculptCustomParts);
+    }
+    playGameSfx('click');
+    // Immediately re-build the current AI query if one is entered so the user sees the toggle live!
+    var inp = document.getElementById('wsCAiQuery');
+    if (inp && inp.value.trim()) {
+      wsRunAiCreator();
+    } else if (!world.aiSculptCustomParts && wsCreature && wsCreature.customPartIds) {
+      // Clear any Wiki custom parts on the current turntable creature when toggled OFF
+      Object.keys(wsCreature.customPartIds).forEach(function (k) {
+        if (wsCreature.customPartIds[k] && wsCreature.customPartIds[k].indexOf('_wiki_') >= 0) {
+          wsCreature.customPartIds[k] = null;
+        }
+      });
+      wsRebuildCreature();
+    }
+  };
+
+  // --- AI & WIKIPEDIA CREATURE CREATOR IN WORKSHOP ---
+  function wsBuildCreatureFromAiText(query, wikiTitle, wikiExtract, refVision) {
+    var AM = window.AnimalModels;
+    if (!AM) return { sculptedLabels: [], hiddenSlots: [] };
     var raw = (query + ' ' + (wikiTitle || '') + ' ' + (wikiExtract || '')).toLowerCase();
+    var subject = (query + ' ' + (wikiTitle || '') + ' ' + String(wikiExtract || '').slice(0, 280)).toLowerCase();
+    var subjectNoBirdHip = subject.replace(/\bbird[- ]hipped\b/g, 'ornithischian');
+    var isHerbDino = /\b(stegosaur\w*|triceratops|ankylosaur\w*|brachiosaur\w*|diplodocus|sauropod\w*|ceratops\w*)\b/.test(subject);
+    var sculptOn = (world.aiSculptCustomParts !== false);
+
     var mode = 'land';
-    if (/\b(shark|fish|whale|dolphin|orca|tuna|salmon|marlin|sailfish|ray|manta|eel|megalodon|coelacanth|piranha|barracuda|angelfish|clownfish|carp|trout|mosasaur|ichthyosaur|plesiosaur|cetacean)\b/.test(raw)) {
+    if (/\b(shark|hammerhead|fish|whale|dolphin|orca|narwhal|tuna|salmon|marlin|sailfish|ray|manta|eel|megalodon|coelacanth|piranha|barracuda|angelfish|clownfish|carp|trout|mosasaur|ichthyosaur|plesiosaur|cetacean)\b/.test(subject)) {
       mode = 'fish';
-    } else if (/\b(insect|spider|arachnid|mantis|beetle|ant|wasp|bee|hornet|scorpion|tarantula|grasshopper|locust|cricket|dragonfly|butterfly|moth|cockroach|centipede|millipede|arthropod)\b/.test(raw)) {
+    } else if (/\b(insect|spider|arachnid|mantis|beetle|ant|wasp|bee|hornet|scorpion|tarantula|grasshopper|locust|cricket|dragonfly|butterfly|moth|cockroach|centipede|millipede|arthropod)\b/.test(subject)) {
       mode = 'insect';
     }
     var diet = 'herbivore';
-    if (/\b(carnivor|predator|hunter|apex|shark|lion|tiger|wolf|fox|eagle|hawk|falcon|owl|tyrannosaur|t-rex|raptor|velociraptor|spinosaur|allosaur|crocodile|alligator|komodo|snake|cobra|viper|spider|mantis|scorpion|orca|panther|leopard|cheetah|hyena|jaguar|dragon|wyvern)\b/.test(raw)) {
+    if (!isHerbDino && /\b(carnivor|predator|hunter|apex|shark|hammerhead|lion|tiger|wolf|fox|eagle|hawk|falcon|owl|tyrannosaur|t-rex|raptor|velociraptor|spinosaur|allosaur|crocodile|alligator|komodo|snake|cobra|viper|spider|mantis|scorpion|orca|panther|leopard|cheetah|hyena|jaguar|dragon|wyvern|penguin|seal|walrus)\b/.test(subject)) {
       diet = 'carnivore';
-    } else if (/\b(omnivor|bear|grizzly|boar|pig|raccoon|badger|ape|chimpanzee|gorilla|baboon|crow|raven|rat|mouse|shrew|hedgehog)\b/.test(raw)) {
+    } else if (!isHerbDino && /\b(omnivor|bear|grizzly|boar|pig|raccoon|badger|ape|chimpanzee|gorilla|baboon|crow|raven|rat|mouse|shrew|hedgehog|platypus|duck|peacock|peafowl|flamingo)\b/.test(subject)) {
       diet = 'omnivore';
     }
     var size = mode === 'insect' ? 0.72 : 1.05;
-    if (/\b(elephant|mammoth|whale|megalodon|tyrannosaur|t-rex|t\. rex|brachiosaur|diplodocus|argentinosaur|sauropod|spinosaur|giraffe|rhino|rhinoceros|hippo|bison|triceratops|stegosaur|ankylosaur|dragon|wyvern|giant|colossal|massive|titan)\b/.test(raw)) {
-      size = 1.78;
-    } else if (/\b(shrew|mouse|hamster|squirrel|rabbit|hare|hedgehog|mole|meerkat|weasel|ferret|sparrow|robin|hummingbird|gecko|frog|toad|lizard|fox|cat|tiny|small|pygmy|dwarf)\b/.test(raw)) {
-      size = 0.65;
-    } else if (/\b(bear|lion|tiger|horse|zebra|moose|elk|camel|gorilla|crocodile|komodo|ostrich|condor|albatross|pterosaur|quetzalcoatlus)\b/.test(raw)) {
+    if (/\b(elephant|mammoth|whale|megalodon|tyrannosaur\w*|t-rex|t\. rex|brachiosaur\w*|diplodocus|argentinosaur\w*|sauropod\w*|spinosaur\w*|giraffe|rhino|rhinoceros|hippo|bison|triceratops|stegosaur\w*|ankylosaur\w*|dragon|wyvern|giant|colossal|massive|titan)\b/.test(subject)) {
+      size = 1.72;
+    } else if (/\b(shrew|mouse|hamster|squirrel|rabbit|hare|hedgehog|mole|meerkat|weasel|ferret|sparrow|robin|hummingbird|gecko|frog|toad|lizard|fox|cat|platypus|duck|penguin|tiny|small|pygmy|dwarf)\b/.test(subject)) {
+      size = 0.68;
+    } else if (/\b(bear|lion|tiger|horse|zebra|moose|elk|camel|gorilla|crocodile|komodo|ostrich|condor|albatross|pterosaur|quetzalcoatlus|hammerhead|shark)\b/.test(subject)) {
       size = 1.28;
     }
 
-    var hasWings = /\b(bird|eagle|hawk|falcon|owl|raven|crow|parrot|macaw|swan|duck|goose|pelican|condor|vulture|albatross|bat|flying fox|pterosaur|pterodactyl|quetzalcoatlus|dragon|wyvern|griffin|phoenix|winged|feathered|flight|butterfly|dragonfly|moth|bee|wasp)\b/.test(raw) && !/\b(ostrich|emu|penguin|kiwi)\b/.test(raw);
-    var isBiped = (hasWings && mode === 'land') || /\b(tyrannosaur|t-rex|raptor|velociraptor|theropod|spinosaur|allosaur|ostrich|emu|penguin|kangaroo|wallaby|gorilla|chimpanzee|orangutan|ape|primate|human|biped)\b/.test(raw);
-    var legMode = mode === 'fish' ? 'none' : (mode === 'insect' ? (/\b(spider|tarantula|scorpion|arachnid)\b/.test(raw) ? 'arachnid8' : 'hexapod6') : (isBiped ? 'biped' : 'quadruped'));
-    if (/\b(6 leg|six leg|hexapod)\b/.test(raw)) legMode = 'hexapod6';
-    if (/\b(8 leg|eight leg|arachnid|spider)\b/.test(raw)) legMode = 'arachnid8';
+    var hasWings = !isHerbDino && /\b(bird|eagle|hawk|falcon|owl|raven|crow|parrot|macaw|swan|duck|goose|pelican|condor|vulture|albatross|flamingo|peacock|peafowl|toucan|bat|flying fox|pterosaur|pterodactyl|quetzalcoatlus|dragon|wyvern|griffin|phoenix|winged|feathered|flight|butterfly|dragonfly|moth|bee|wasp)\b/.test(subjectNoBirdHip) && !/\b(ostrich|emu|penguin|kiwi|stegosaur\w*|triceratops|ankylosaur\w*)\b/.test(subject);
+    var hasFlippers = /\b(penguin|seal|sea lion|walrus|sea turtle|leatherback|loggerhead|hawksbill)\b/.test(subject);
+    var isBiped = !isHerbDino && ((hasWings && mode === 'land') || /\b(tyrannosaur\w*|t-rex|raptor|velociraptor|theropod|spinosaur\w*|allosaur\w*|ostrich|emu|penguin|kangaroo|wallaby|gorilla|chimpanzee|orangutan|ape|primate|human|biped)\b/.test(subject));
+    var legMode = mode === 'fish' ? 'none' : (mode === 'insect' ? (/\b(spider|tarantula|scorpion|arachnid)\b/.test(subject) ? 'arachnid8' : 'hexapod6') : (isBiped ? 'biped' : 'quadruped'));
+    if (/\b(6 leg|six leg|hexapod)\b/.test(subject)) legMode = 'hexapod6';
+    if (/\b(8 leg|eight leg|arachnid|spider)\b/.test(subject)) legMode = 'arachnid8';
+
+    // Explicit smart visibility map: SHOW ONLY parts this animal genuinely needs, HIDE everything else!
+    var hasCustomHeadHorns = sculptOn && /\b(elephant|mammoth|mastodon|triceratops|ceratops\w*|walrus)\b/.test(subject);
+    var needed = {
+      body: true,
+      neck: mode === 'land' && !/\b(frog|toad|penguin|seal|sea lion|walrus)\b/.test(subject),
+      head: mode !== 'fish',
+      ear:  (mode === 'land' && !hasWings && !/\b(dinosaur|tyrannosaur\w*|t-rex|triceratops|ceratops\w*|stegosaur\w*|spinosaur\w*|ankylosaur\w*|sauropod\w*|brachiosaur\w*|diplodocus|raptor|crocodile|alligator|caiman|gharial|lizard|komodo|snake|frog|toad|turtle|tortoise|terrapin|penguin|seal|sea lion|walrus|dragon|wyvern|ostrich|emu|kiwi)\b/.test(subject))
+            || (mode === 'insect' && !/\b(spider|tarantula|scorpion|arachnid|crab)\b/.test(subject)),
+      horn: !hasCustomHeadHorns && /\b(antler|deer|elk|moose|reindeer|caribou|stag|wapiti|rhino|rhinoceros|bull|bison|buffalo|ram|goat|antelope|gazelle|giraffe|dragon|wyvern|triceratops|ceratops\w*)\b/.test(subject) && !/\b(elephant|mammoth|stegosaur\w*|ankylosaur\w*)\b/.test(subject),
+      leg:  mode !== 'fish',
+      arm:  hasWings || hasFlippers || (mode === 'insect' && /\b(mantis|crab|scorpion)\b/.test(subject)) || (legMode === 'biped' && mode === 'land' && !/\b(ostrich|emu|kiwi)\b/.test(subject)),
+      eye:  true,
+      tail: (mode === 'fish') || !/\b(ape|gorilla|chimpanzee|orangutan|human|frog|toad|koala|hamster|spider|tarantula|beetle|ant|bee|wasp|butterfly|moth|mantis|crab)\b/.test(subject)
+    };
 
     var pal = AM.generateRandomPalette(Math.random, mode);
-    if (/\b(polar bear|arctic|snowy owl|white|albino|swan|ivory|beluga)\b/.test(raw)) {
+    if (/\b(flamingo)\b/.test(subject)) {
+      pal = { primary: '#f48fb1', secondary: '#fce4ec', crown: '#ec407a', stripe: '#f06292', horn: '#1e2430', hoof: '#c2185b', eye: '#facc15' };
+    } else if (/\b(peacock|peafowl)\b/.test(subject)) {
+      pal = { primary: '#1d4ed8', secondary: '#0d9488', crown: '#0ea5e9', stripe: '#10b981', horn: '#facc15', hoof: '#334155', eye: '#0f172a' };
+    } else if (/\b(penguin)\b/.test(subject)) {
+      pal = { primary: '#1f242d', secondary: '#f1f5f9', crown: '#f59e0b', stripe: '#111827', horn: '#f97316', hoof: '#d97706', eye: '#0f172a' };
+    } else if (/\b(giant panda|ailuropoda|panda)\b/.test(subject) && !/\b(red panda)\b/.test(subject)) {
+      pal = { primary: '#f1f5f9', secondary: '#e2e8f0', crown: '#181b22', stripe: '#181b22', horn: '#e8e2d4', hoof: '#181b22', eye: '#181b22' };
+    } else if (/\b(zebra)\b/.test(subject)) {
+      pal = { primary: '#eef0f4', secondary: '#f8fafc', crown: '#181b22', stripe: '#14171f', horn: '#e8e2d4', hoof: '#181b22', eye: '#181b22' };
+    } else if (/\b(bald eagle|haliaeetus leucocephalus)\b/.test(subject)) {
+      pal = { primary: '#3b2619', secondary: '#f1f5f9', crown: '#f8fafc', stripe: '#261810', horn: '#f59e0b', hoof: '#d99a1e', eye: '#eab308' };
+    } else if (/\b(polar bear|arctic|snowy owl|white|albino|swan|ivory|beluga)\b/.test(subject)) {
       pal = { primary: '#cdd4dc', secondary: '#e4e8ec', crown: '#aeb8c2', stripe: '#7d8996', horn: '#e8e2d4', hoof: '#3b3f45', eye: '#181c22' };
-    } else if (/\b(panther|raven|crow|black bear|gorilla|orca|bat|black|shadow|void)\b/.test(raw)) {
+    } else if (/\b(panther|raven|crow|black bear|gorilla|orca|bat|scorpion|black|shadow|void)\b/.test(subject)) {
       pal = { primary: '#3b3e45', secondary: '#676b74', crown: '#2b2d32', stripe: '#1f2126', horn: '#d6ccb6', hoof: '#1c1d21', eye: '#c9a23b' };
-    } else if (/\b(fire|flame|crimson|red|lava|phoenix|dragon)\b/.test(raw)) {
+    } else if (/\b(fire|flame|crimson|red|lava|phoenix|dragon)\b/.test(subject)) {
       pal = { primary: '#b91c1c', secondary: '#fca5a5', crown: '#f59e0b', stripe: '#7f1d1d', horn: '#fef08a', hoof: '#450a0a', eye: '#fde047' };
-    } else if (/\b(lion|giraffe|camel|cheetah|cougar|puma|savanna|golden|tawny|sand|desert)\b/.test(raw)) {
+    } else if (/\b(lion|giraffe|camel|cheetah|cougar|puma|savanna|golden|tawny|sand|desert)\b/.test(subject)) {
       pal = { primary: '#b28f5c', secondary: '#d8c39e', crown: '#7d5630', stripe: '#5c4124', horn: '#e4dac2', hoof: '#3b2b1e', eye: '#1f1912' };
-    } else if (/\b(tiger|fox|orangutan|red panda|monarch|orange|russet|copper)\b/.test(raw)) {
+    } else if (/\b(tiger|fox|orangutan|red panda|monarch|orange|russet|copper)\b/.test(subject)) {
       pal = { primary: '#a86238', secondary: '#d8be9e', crown: '#7d4122', stripe: '#2e241e', horn: '#e2d6be', hoof: '#2e221b', eye: '#1c1814' };
-    } else if (/\b(elephant|rhino|hippo|wolf|shark|great white|dolphin|whale|koala|gray|grey|slate)\b/.test(raw)) {
+    } else if (/\b(elephant|rhino|hippo|wolf|shark|hammerhead|great white|dolphin|whale|narwhal|koala|gray|grey|slate)\b/.test(subject)) {
       pal = { primary: '#6b7580', secondary: '#a4adb6', crown: '#525b65', stripe: '#3e464f', horn: '#dfd7c3', hoof: '#32363b', eye: '#181d24' };
-    } else if (/\b(mantis|iguana|crocodile|alligator|frog|chameleon|lizard|velociraptor|tyrannosaur|dinosaur|green|olive|moss)\b/.test(raw)) {
+    } else if (/\b(mantis|iguana|crocodile|alligator|frog|chameleon|lizard|turtle|tortoise|triceratops|stegosaur\w*|ankylosaur\w*|velociraptor|tyrannosaur\w*|spinosaur\w*|dinosaur|green|olive|moss)\b/.test(subject)) {
       pal = { primary: '#5e7048', secondary: '#97a67e', crown: '#455434', stripe: '#344026', horn: '#dbd2bc', hoof: '#2f3425', eye: '#b59c3c' };
-    } else if (/\b(bear|grizzly|deer|elk|moose|bison|horse|shrew|beaver|capybara|brown|chestnut)\b/.test(raw)) {
+    } else if (/\b(eagle|hawk|falcon|owl|bear|grizzly|deer|elk|moose|bison|horse|shrew|beaver|platypus|kangaroo|capybara|brown|chestnut)\b/.test(subject)) {
       pal = { primary: '#754e34', secondary: '#b89777', crown: '#523421', stripe: '#3e2718', horn: '#dfd4bc', hoof: '#2c1e15', eye: '#18130f' };
+    }
+
+    // Apply exact colors & silhouette sampled directly from the Wikipedia reference photo!
+    var hasFixedBiColor = /\b(bald eagle|giant panda|panda|zebra|penguin|peacock|peafowl|flamingo)\b/.test(subject) && !/\b(red panda)\b/.test(subject);
+    if (refVision && refVision.palette && !hasFixedBiColor) {
+      pal = Object.assign({}, pal, refVision.palette);
     }
 
     var st = wsCreature;
@@ -32205,97 +33317,147 @@
     st.diet = diet;
     st.sizeScale = size;
     st.legMode = legMode;
-    st.stretchX = 1.0; st.stretchY = 1.0;
+    st.stretchX = (refVision && isFinite(refVision.stretchX)) ? refVision.stretchX : 1.0;
+    st.stretchY = (refVision && isFinite(refVision.stretchY)) ? refVision.stretchY : 1.0;
+    st.pattern = detectWikiBodyPattern(subject, raw, refVision);
+    st.patternSeed = Math.abs(Math.round((wikiTitle || query || 'wiki').split('').reduce(function (a, c) { return a * 31 + c.charCodeAt(0); }, 7))) % 99991 + 1;
     st.palette = pal;
 
+    // 1. BODY (always shown)
     if (mode === 'land') {
       var wantB = null;
-      if (/\b(giraffe|sauropod|brachiosaur|diplodocus)\b/.test(raw)) wantB = 'giraffe_tall';
-      else if (/\b(tyrannosaur|t-rex|raptor|velociraptor|allosaur|spinosaur|dragon|wyvern)\b/.test(raw)) wantB = 'theropod_balanced';
-      else if (hasWings || /\b(bird|eagle|owl|hawk|falcon|ostrich|penguin)\b/.test(raw)) wantB = 'avian_keeled';
-      else if (/\b(gorilla|ape|chimpanzee|orangutan|primate)\b/.test(raw)) wantB = 'primate_broad';
-      else if (/\b(elephant|rhino|hippo|bison|bear|mammoth|triceratops|ankylosaur)\b/.test(raw)) wantB = 'ursine_heavy';
-      else if (/\b(lion|tiger|leopard|cheetah|panther|jaguar|cat)\b/.test(raw)) wantB = 'feline_lithe';
-      else if (/\b(wolf|fox|dog|hyena|coyote)\b/.test(raw)) wantB = 'canine_deepchest';
-      else if (/\b(deer|antelope|gazelle|horse|zebra|elk|moose)\b/.test(raw)) wantB = 'antelope_sleek';
-      else if (/\b(frog|toad|salamander|crocodile|alligator|lizard|komodo)\b/.test(raw)) wantB = 'amphibian_squat';
+      if (/\b(giraffe|sauropod\w*|brachiosaur\w*|diplodocus)\b/.test(subject)) wantB = 'giraffe_tall';
+      else if (/\b(tyrannosaur\w*|t-rex|raptor|velociraptor|allosaur\w*|spinosaur\w*|dragon|wyvern|kangaroo)\b/.test(subject)) wantB = 'theropod_balanced';
+      else if (hasWings || /\b(bird|eagle|owl|hawk|falcon|ostrich|penguin|flamingo|peacock|peafowl|duck)\b/.test(subjectNoBirdHip)) wantB = 'avian_keeled';
+      else if (/\b(gorilla|ape|chimpanzee|orangutan|primate)\b/.test(subject)) wantB = 'primate_broad';
+      else if (/\b(elephant|rhino|hippo|bison|bear|mammoth|triceratops|stegosaur\w*|ankylosaur\w*|turtle|tortoise)\b/.test(subject)) wantB = 'ursine_heavy';
+      else if (/\b(lion|tiger|leopard|cheetah|panther|jaguar|cat)\b/.test(subject)) wantB = 'feline_lithe';
+      else if (/\b(wolf|fox|dog|hyena|coyote)\b/.test(subject)) wantB = 'canine_deepchest';
+      else if (/\b(deer|antelope|gazelle|horse|zebra|elk|moose|camel)\b/.test(subject)) wantB = 'antelope_sleek';
+      else if (/\b(frog|toad|salamander|crocodile|alligator|lizard|komodo|platypus)\b/.test(subject)) wantB = 'amphibian_squat';
       st.partIdx.body = wantB ? pickGenCreatorFilteredIdx('body', function (a) { return a.key === wantB; }) : pickGenCreatorBodyForMode('land', legMode);
     } else {
       st.partIdx.body = pickGenCreatorBodyForMode(mode, legMode);
     }
 
-    if (/\b(giraffe|swan|ostrich|sauropod|brachiosaur|diplodocus|camel|horse|deer|heron|flamingo|dragon)\b/.test(raw)) {
-      st.partIdx.neck = pickGenCreatorFilteredIdx('neck', function (a) { return a.len >= 0.72; });
-    } else if (mode === 'fish' || mode === 'insect' || /\b(frog|toad|shark|whale)\b/.test(raw)) {
+    // 2. NECK (shown only when needed, hidden otherwise!)
+    if (!needed.neck) {
       st.partIdx.neck = 0;
+    } else if (/\b(giraffe|swan|ostrich|sauropod\w*|brachiosaur\w*|diplodocus|camel|horse|deer|heron|flamingo|peacock|peafowl|dragon)\b/.test(subject)) {
+      st.partIdx.neck = pickGenCreatorFilteredIdx('neck', function (a) { return a.len >= 0.72; });
     } else {
-      st.partIdx.neck = pickGenCreatorFilteredIdx('neck', function (a) { return a.len >= 0.35 && a.len <= 0.65; });
+      st.partIdx.neck = pickGenCreatorFilteredIdx('neck', function (a) { return a.len >= 0.30 && a.len <= 0.55; });
     }
 
-    if (mode === 'fish') {
-      st.partIdx.head = /\b(shark|megalodon|barracuda|orca)\b/.test(raw)
-        ? pickGenCreatorFilteredIdx('head', function (a) { return a.key === 'shark_pointed'; })
-        : pickGenCreatorFilteredIdx('head', function (a) { return a.key !== 'insect_mandible'; });
+    // 3. HEAD (hidden in fish mode where body already integrates the head)
+    if (!needed.head) {
+      st.partIdx.head = 1;
     } else if (mode === 'insect') {
       st.partIdx.head = pickGenCreatorFilteredIdx('head', function (a) { return a.key === 'insect_mandible'; });
-    } else if (/\b(eagle|hawk|falcon|owl|bird|parrot|crow|raven|ostrich)\b/.test(raw)) {
+    } else if (/\b(eagle|hawk|falcon|owl|bird|parrot|crow|raven|ostrich|penguin|flamingo|peacock|peafowl|duck|toucan|pelican)\b/.test(subjectNoBirdHip)) {
       st.partIdx.head = pickGenCreatorFilteredIdx('head', function (a) { return a.key === 'avian_beaked' || a.key === 'raptor_sleek'; });
-    } else if (/\b(tyrannosaur|t-rex|dragon|wyvern|crocodile|alligator)\b/.test(raw)) {
+    } else if (/\b(tyrannosaur\w*|t-rex|dragon|wyvern|crocodile|alligator|spinosaur\w*|triceratops)\b/.test(subject)) {
       st.partIdx.head = pickGenCreatorFilteredIdx('head', function (a) { return a.key === 'theropod_boxy' || a.key === 'raptor_sleek'; });
-    } else if (/\b(wolf|fox|dog|lion|tiger|bear|panther|cat|hyena)\b/.test(raw)) {
+    } else if (/\b(wolf|fox|dog|lion|tiger|bear|panther|cat|hyena)\b/.test(subject)) {
       st.partIdx.head = pickGenCreatorFilteredIdx('head', function (a) { return a.key === 'canine_snout' || a.key === 'feline_short'; });
     } else {
       st.partIdx.head = pickGenCreatorFilteredIdx('head', function (a) { return a.key !== 'shark_pointed' && a.key !== 'insect_mandible'; });
     }
 
-    if (mode === 'land' && !hasWings && !/\b(dinosaur|tyrannosaur|t-rex|raptor|crocodile|lizard|snake|frog|turtle|dragon)\b/.test(raw)) {
-      st.partIdx.ear = pickGenCreatorFilteredIdx('ear', function (a) { return a.key !== 'insect_antenna' && a.key !== 'fin_frill'; });
+    // 4. EARS (hidden on birds, dinosaurs, reptiles, fish, spiders, scorpions!)
+    if (!needed.ear) {
+      st.partIdx.ear = 0;
     } else if (mode === 'insect') {
       st.partIdx.ear = pickGenCreatorFilteredIdx('ear', function (a) { return a.key === 'insect_antenna'; });
     } else {
-      st.partIdx.ear = 0;
+      st.partIdx.ear = pickGenCreatorFilteredIdx('ear', function (a) { return a.key !== 'insect_antenna' && a.key !== 'fin_frill'; });
     }
 
-    if (/\b(horn|antler|tusk|deer|elk|moose|rhino|elephant|mammoth|triceratops|bull|bison|ram|goat|antelope|gazelle|giraffe|narwhal|dragon|stag)\b/.test(raw)) {
-      var wantRhino = /\b(rhino|rhinoceros)\b/.test(raw);
+    // 5. HORNS (shown only when animal genuinely has cranial horns not already welded to custom head!)
+    if (!needed.horn) {
+      st.partIdx.horn = 0;
+    } else {
+      var wantRhino = /\b(rhino|rhinoceros)\b/.test(subject);
       st.partIdx.horn = wantRhino
         ? pickGenCreatorFilteredIdx('horn', function (a) { return a.key === 'rhino_blade'; })
         : pickGenCreatorFilteredIdx('horn', function (a) { return !a.dorsal && a.key !== 'nasal_needle_twin' && a.key !== 'rhino_blade' && a.key !== 'tusks_forward'; });
-    } else {
-      st.partIdx.horn = 0;
     }
 
-    if (hasWings) {
-      var wKey = mode === 'insect' ? 'insect_gossamer' : (/\b(bat|pterosaur|pterodactyl|wyvern)\b/.test(raw) ? 'bat_membranous' : (/\b(dragon)\b/.test(raw) ? 'dragon_spined' : 'feathered_wing'));
-      st.partIdx.arm = pickGenCreatorFilteredIdx('arm', function (a) { return a.key === wKey; });
-      st.anim = 'flying';
-    } else if (mode === 'insect' && /\b(mantis|crab|scorpion)\b/.test(raw)) {
-      st.partIdx.arm = pickGenCreatorFilteredIdx('arm', function (a) { return a.key === 'mantis_scythe' || a.key === 'crab_pincer'; });
-      st.anim = 'walking';
-    } else if (legMode === 'biped' && mode === 'land') {
-      var armK = /\b(gorilla|ape|chimpanzee|orangutan|primate)\b/.test(raw) ? 'primate_reach' : 'raptor_grasper';
-      st.partIdx.arm = pickGenCreatorFilteredIdx('arm', function (a) { return a.key === armK; });
-      st.anim = 'walking';
-    } else {
+    // 6. ARMS / WINGS / FLIPPERS (hidden on normal quadrupeds & fish; shown for flyers, flippers, bipeds, pincer insects!)
+    if (!needed.arm) {
       st.partIdx.arm = 0;
       st.anim = 'walking';
+    } else if (hasWings) {
+      var wKey = mode === 'insect' ? 'insect_gossamer' : (/\b(bat|pterosaur|pterodactyl|wyvern)\b/.test(subject) ? 'bat_membranous' : (/\b(dragon)\b/.test(subject) ? 'dragon_spined' : 'feathered_wing'));
+      st.partIdx.arm = pickGenCreatorFilteredIdx('arm', function (a) { return a.key === wKey; });
+      st.anim = 'flying';
+    } else if (mode === 'insect' && /\b(mantis|crab|scorpion)\b/.test(subject)) {
+      st.partIdx.arm = pickGenCreatorFilteredIdx('arm', function (a) { return a.key === 'mantis_scythe' || a.key === 'crab_pincer'; });
+      st.anim = 'walking';
+    } else {
+      var armK = /\b(gorilla|ape|chimpanzee|orangutan|primate)\b/.test(subject) ? 'primate_reach' : 'raptor_grasper';
+      st.partIdx.arm = pickGenCreatorFilteredIdx('arm', function (a) { return a.key === armK; });
+      st.anim = 'walking';
     }
 
-    st.partIdx.leg = mode === 'insect'
-      ? pickGenCreatorFilteredIdx('leg', function (a) { return a.key === 'insect_jointed'; })
-      : pickGenCreatorFilteredIdx('leg', function (a) { return a.kind === 'fore' && a.key !== 'insect_jointed' && a.key !== 'crab_armored'; });
+    // 7. LEGS (hidden for fish!)
+    if (!needed.leg) {
+      st.partIdx.leg = 0;
+    } else if (mode === 'insect') {
+      st.partIdx.leg = pickGenCreatorFilteredIdx('leg', function (a) { return a.key === 'insect_jointed'; });
+    } else {
+      st.partIdx.leg = pickGenCreatorFilteredIdx('leg', function (a) { return a.kind === 'fore' && a.key !== 'insect_jointed' && a.key !== 'crab_armored'; });
+    }
+
+    // 8. EYES (always shown)
     st.partIdx.eye = mode === 'insect'
       ? pickGenCreatorFilteredIdx('eye', function (a) { return a.key === 'insect_compound'; })
       : pickGenCreatorFilteredIdx('eye', function (a) { return a.key !== 'stalked_crab' && a.key !== 'insect_compound'; });
-    st.partIdx.tail = (mode === 'fish')
-      ? pickGenCreatorFilteredIdx('tail', function (a) { return a.fluke > 0; })
-      : (/\b(ape|gorilla|chimpanzee|frog|toad|bear|koala|hamster)\b/.test(raw) ? 0 : pickGenCreatorFilteredIdx('tail', function (a) { return !a.fluke && a.key !== 'scorpion_stinger'; }));
+
+    // 9. TAIL (hidden for tailless animals!)
+    if (!needed.tail) {
+      st.partIdx.tail = 0;
+    } else if (mode === 'fish') {
+      st.partIdx.tail = pickGenCreatorFilteredIdx('tail', function (a) { return a.fluke > 0; });
+    } else {
+      st.partIdx.tail = pickGenCreatorFilteredIdx('tail', function (a) { return !a.fluke && a.key !== 'scorpion_stinger'; });
+    }
+
+    // ACTUALLY SCULPT CUSTOM 3D ANATOMY PARTS FOR ALL ACTIVE/NEEDED SLOTS (WHEN TOGGLE IS ON)!
+    var sculpted = null;
+    if (sculptOn) {
+      var baseIds = {
+        body: wsResolvePartIdForSlot('body', st.partIdx.body) || 'body_0001',
+        neck: wsResolvePartIdForSlot('neck', st.partIdx.neck) || 'neck_0025',
+        head: wsResolvePartIdForSlot('head', st.partIdx.head) || 'head_0001',
+        ear:  wsResolvePartIdForSlot('ear',  st.partIdx.ear)  || 'ear_0025',
+        horn: wsResolvePartIdForSlot('horn', st.partIdx.horn) || 'horn_0003',
+        leg:  wsResolvePartIdForSlot('leg',  st.partIdx.leg)  || 'leg_0001',
+        arm:  wsResolvePartIdForSlot('arm',  st.partIdx.arm)  || (hasWings ? 'arm_0801' : 'arm_0101'),
+        eye:  wsResolvePartIdForSlot('eye',  st.partIdx.eye)  || 'eye_0001',
+        tail: wsResolvePartIdForSlot('tail', st.partIdx.tail) || 'tail_0001'
+      };
+      sculpted = sculptWikiCustomParts(query, wikiTitle, wikiExtract, baseIds, mode, needed, hasWings, refVision);
+      if (sculpted && sculpted.customPartIds) {
+        Object.keys(sculpted.customPartIds).forEach(function (slot) {
+          if (needed[slot] && sculpted.customPartIds[slot]) st.customPartIds[slot] = sculpted.customPartIds[slot];
+        });
+      }
+    }
 
     var nmEl = document.getElementById('wsCreatureName');
     if (nmEl) nmEl.value = wikiTitle || query;
     wsRebuildCreature();
     if (wsCreature.dna) playGenisleVoiceSfx(wsCreature.dna, null, 0.08);
     playGameSfx('evolve');
+    var hiddenList = [];
+    ['neck', 'head', 'ear', 'horn', 'leg', 'arm', 'tail'].forEach(function (k) {
+      if (!needed[k]) hiddenList.push(k);
+    });
+    return {
+      sculptedLabels: (sculpted && sculpted.sculptedLabels) ? sculpted.sculptedLabels : [],
+      hiddenSlots: hiddenList
+    };
   }
 
   window.wsQuickAiCreature = function (animalName) {
@@ -32304,31 +33466,69 @@
     wsRunAiCreator();
   };
 
+  var wsWikiSeq = 0;
   window.wsRunAiCreator = function () {
     var inp = document.getElementById('wsCAiQuery');
     var stEl = document.getElementById('wsCAiStatus');
     var q = inp ? inp.value.trim() : '';
     if (!q) {
-      if (stEl) stEl.textContent = 'Type an animal name above (e.g. Giraffe, T-Rex, Shark, Fire Dragon).';
+      if (stEl) stEl.textContent = 'Type an animal name above (e.g. Elephant, Triceratops, Stegosaurus, Hammerhead Shark).';
       return;
     }
-    if (stEl) stEl.innerHTML = '<span style="color:#7dd3fc;">🌐 AI Researching <b>' + escapeAiHtml(q) + '</b> via Wikipedia...</span>';
-    // Build immediately with instant trait synthesis so the 3D preview responds with zero delay, then enrich if Wikipedia replies!
-    wsBuildCreatureFromAiText(q, q, q);
-    var restUrl = 'https://en.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(q.replace(/\s+/g, '_'));
-    fetch(restUrl)
-      .then(function (r) { if (!r.ok) throw new Error('not_found'); return r.json(); })
-      .then(function (data) {
-        if (data && data.extract && data.type !== 'disambiguation') {
-          if (stEl) stEl.innerHTML = '<span style="color:#4ade80;">✓ Wikipedia AI Match: <b>' + escapeAiHtml(data.title) + '</b></span> — ' + escapeAiHtml(data.extract.slice(0, 120)) + '...';
-          wsBuildCreatureFromAiText(q, data.title, data.extract);
-        } else {
-          throw new Error('disambig');
+    var mySeq = ++wsWikiSeq;
+    var sculptOn = (world.aiSculptCustomParts !== false);
+    if (stEl) {
+      stEl.innerHTML = '<span style="color:#7dd3fc;">Researching <b>' + escapeAiHtml(q) + '</b> on Wikipedia' +
+        (sculptOn ? ' &amp; sculpting all active 3D parts...' : ' (13K Catalog Parts mode)...') + '</span>';
+    }
+    var instantRes = wsBuildCreatureFromAiText(q, q, q) || { sculptedLabels: [], hiddenSlots: [] };
+
+    function fmtResLines(res) {
+      var parts = (res && res.sculptedLabels) || [];
+      var hidden = (res && res.hiddenSlots) || [];
+      var html = '';
+      if (world.aiSculptCustomParts === false) {
+        html += '<div style="color:#cbd5e1; margin-top:2px;">Sculpt All Parts: <b>OFF</b> (using 13K catalog parts)</div>';
+      } else if (parts.length) {
+        html += '<div style="color:#e5c386; margin-top:2px;">Sculpted ALL <b>' + parts.length + '</b> active 3D parts: <b>' + escapeAiHtml(parts.join(', ')) + '</b></div>';
+      }
+      if (hidden.length) {
+        html += '<div style="color:#94a3b8; margin-top:1px;">Hidden unused parts: ' + escapeAiHtml(hidden.join(', ')) + '</div>';
+      }
+      return html;
+    }
+
+    fetchOnlineCreatureIntel(q, function (intel, status) {
+      if (mySeq !== wsWikiSeq) return;
+      if (intel && intel.title) {
+        var fullTxt = intel.fullExtract || intel.extract || '';
+        var res = wsBuildCreatureFromAiText(q, intel.title, fullTxt, null) || { sculptedLabels: [], hiddenSlots: [] };
+        wsShowWikiReference(intel, null);
+        if (stEl) {
+          stEl.innerHTML = '<span style="color:#86efac;">Wikipedia: <b>' + escapeAiHtml(intel.title) + '</b></span> — ' +
+            escapeAiHtml((intel.extract || '').slice(0, 90)) + '...' + fmtResLines(res);
         }
-      })
-      .catch(function () {
-        if (stEl) stEl.innerHTML = '<span style="color:#fde047;">⚡ AI Synthesized <b>' + escapeAiHtml(q) + '</b> from biological trait engine!</span>';
-      });
+        // Now analyze the actual Wikipedia reference photo (colors + silhouette) and refine the 3D creature live to match it!
+        if (intel.thumbnail) {
+          analyzeWikiReferenceImage(intel.thumbnail, q + ' ' + intel.title, function (vision) {
+            if (mySeq !== wsWikiSeq) return;
+            if (vision) {
+              var res2 = wsBuildCreatureFromAiText(q, intel.title, fullTxt, vision) || res;
+              wsShowWikiReference(intel, vision);
+              if (stEl) {
+                stEl.innerHTML = '<span style="color:#86efac;">Wikipedia: <b>' + escapeAiHtml(intel.title) + '</b></span> · <span style="color:#fde68a;">Photo Matched ✓</span> — ' +
+                  escapeAiHtml((intel.extract || '').slice(0, 78)) + '...' + fmtResLines(res2);
+              }
+            }
+          });
+        }
+      } else {
+        wsShowWikiReference(null, null);
+        if (stEl) {
+          stEl.innerHTML = '<span style="color:#fde68a;">Synthesized <b>' + escapeAiHtml(q) + '</b></span>' + fmtResLines(instantRes);
+        }
+      }
+    });
   };
 
   // --- CUSTOM HORN DRAG & POSITIONING (CUSTOM ANIMALS ONLY!) ---
@@ -32690,6 +33890,13 @@
       var ci = document.getElementById('wsCCol_' + ck);
       if (ci && st.palette && st.palette[ck]) ci.value = st.palette[ck];
     });
+    var patSel = document.getElementById('wsCPatternSelect');
+    if (patSel) patSel.value = st.pattern || 'none';
+    var patBdg = document.getElementById('wsCPatternBadge');
+    if (patBdg) {
+      var pObj = (window.AnimalModels && window.AnimalModels.BODY_PATTERNS || []).filter(function (p) { return p.key === (st.pattern || 'none'); })[0];
+      patBdg.textContent = pObj ? pObj.label : 'None';
+    }
     wsSyncHornPosUi();
     wsSyncCustomPartSlider();
   }
@@ -32775,8 +33982,14 @@
         isCustomCreature: true,
         hornOffset: hOff,
         hornRot: hRot,
-        hornScale: hSc
+        hornScale: hSc,
+        pattern: st.pattern || 'none',
+        patternSeed: st.patternSeed || 4242
       });
+    }
+    // If user explicitly picked a 3D body pattern on a preset in Workshop, apply non-destructively (face colors only — never changes model!)
+    if (st.preset && st.pattern && st.pattern !== 'none' && model && model.mesh && AM.applyBodyPatternToMesh) {
+      AM.applyBodyPatternToMesh(model.mesh, st.pattern, st.palette, st.patternSeed || 4242);
     }
     st.model = model;
     st.dna = buildGenisleDnaFromModel(model, {
@@ -32803,7 +34016,9 @@
       isCustomCreature: !st.preset,
       hornOffset: hOff,
       hornRot: hRot,
-      hornScale: hSc
+      hornScale: hSc,
+      pattern: st.pattern || 'none',
+      patternSeed: st.patternSeed || 4242
     });
     var statsEl = document.getElementById('wsCMeshStats');
     if (statsEl && model && model.mesh) {
@@ -32857,6 +34072,7 @@
 
   window.wsLoadCreatureArchetype = function (pre) {
     wsCreature.preset = pre;
+    wsCreature.pattern = 'none';
     wsCreature.stretchX = 1.0;
     wsCreature.stretchY = 1.0;
     wsCreature.customPartIds = { body: null, neck: null, head: null, ear: null, horn: null, leg: null, arm: null, eye: null, tail: null };
@@ -33303,6 +34519,253 @@
     }
   };
 
+  // --- FUTURE SPECIATION (3 BIOME-ADAPTED DESCENDANTS PREVIEW & SEEDING!) ---
+  var wsSpeciationState = { open: false, branches: [], rafId: 0, phase: 0 };
+
+  function buildSpeciationDescendant(baseSt, spec) {
+    var AM = window.AnimalModels;
+    if (!AM) return null;
+    var cids = Object.assign({}, baseSt.customPartIds || {});
+    var baseName = (document.getElementById('wsCreatureName') && document.getElementById('wsCreatureName').value.trim()) || 'Genisle';
+    var cleanBase = baseName.replace(/^(Arctic|Frost|Dune|Desert|Canopy|Abyssal)\s+/i, '');
+    var nm = spec.prefix + ' ' + cleanBase;
+    var sz = clamp((baseSt.sizeScale || 1.0) * spec.sizeMul, 0.35, 3.4);
+    var effIsGiant = sz > 1.55;
+    var effScale = effIsGiant ? (sz / 1.85) : sz;
+    var pal = Object.assign({}, spec.palette);
+    var bodyId = wsResolvePartIdForSlot('body', baseSt.partIdx.body) || 'body_0001';
+    var neckId = wsResolvePartIdForSlot('neck', baseSt.partIdx.neck);
+    var headId = wsResolvePartIdForSlot('head', baseSt.partIdx.head) || 'head_0001';
+    var earId  = wsResolvePartIdForSlot('ear',  baseSt.partIdx.ear);
+    var hornId = wsResolvePartIdForSlot('horn', baseSt.partIdx.horn);
+    var foreId = wsResolvePartIdForSlot('leg',  baseSt.partIdx.leg) || 'leg_0001';
+    var armId  = wsResolvePartIdForSlot('arm',  baseSt.partIdx.arm);
+    var eyeId  = wsResolvePartIdForSlot('eye',  baseSt.partIdx.eye) || 'eye_0001';
+    var tailId = wsResolvePartIdForSlot('tail', baseSt.partIdx.tail);
+    var seed = 4242 + spec.seedOff;
+    var model = AM.generateSporeCreature(seed, {
+      name: nm,
+      mode: baseSt.mode,
+      stage: 'stage_8',
+      legMode: baseSt.mode === 'fish' ? 'none' : baseSt.legMode,
+      isGiant: effIsGiant,
+      sizeScale: effScale,
+      palette: pal,
+      bodyId: bodyId,
+      neckId: neckId,
+      headId: headId,
+      earId: earId,
+      hornId: hornId,
+      forelegId: foreId,
+      hindlegId: foreId,
+      includeArms: !!armId,
+      armId: armId,
+      eyeId: eyeId,
+      tailId: tailId,
+      isCustomCreature: true,
+      hornOffset: baseSt.hornOffset ? baseSt.hornOffset.slice(0, 3) : [0, 0, 0],
+      hornRot: baseSt.hornRot ? baseSt.hornRot.slice(0, 3) : [0, 0, 0],
+      hornScale: isFinite(baseSt.hornScale) ? baseSt.hornScale : 1.0,
+      pattern: spec.pattern,
+      patternSeed: seed
+    });
+    var dna = buildGenisleDnaFromModel(model, {
+      seed: seed,
+      mode: baseSt.mode,
+      stage: 'stage_8',
+      legMode: baseSt.mode === 'fish' ? 'none' : baseSt.legMode,
+      diet: baseSt.diet,
+      sizeScale: sz,
+      isGiant: effIsGiant,
+      palette: pal,
+      preset: null,
+      commonName: nm,
+      bodyId: bodyId,
+      neckId: neckId || 'none',
+      headId: headId,
+      earId: earId || 'none',
+      hornId: hornId || 'none',
+      forelegId: foreId,
+      hindlegId: foreId,
+      armId: armId || 'none',
+      eyeId: eyeId,
+      tailId: tailId || 'none',
+      isCustomCreature: true,
+      hornOffset: baseSt.hornOffset ? baseSt.hornOffset.slice(0, 3) : [0, 0, 0],
+      hornRot: baseSt.hornRot ? baseSt.hornRot.slice(0, 3) : [0, 0, 0],
+      hornScale: isFinite(baseSt.hornScale) ? baseSt.hornScale : 1.0,
+      pattern: spec.pattern,
+      patternSeed: seed
+    });
+    return {
+      spec: spec,
+      name: nm,
+      sizeScale: sz,
+      stretchX: clamp((baseSt.stretchX || 1.0) * spec.sxMul, 0.65, 1.65),
+      stretchY: clamp((baseSt.stretchY || 1.0) * spec.syMul, 0.65, 1.65),
+      palette: pal,
+      pattern: spec.pattern,
+      patternSeed: seed,
+      model: model,
+      dna: dna
+    };
+  }
+
+  function renderSpeciationPreviewFrame() {
+    if (!wsSpeciationState.open) return;
+    var AM = window.AnimalModels;
+    wsSpeciationState.phase += 0.032;
+    for (var i = 0; i < wsSpeciationState.branches.length; i++) {
+      var br = wsSpeciationState.branches[i];
+      var cv = document.getElementById('wsSpecCv_' + i);
+      if (!cv || !br || !br.model || !AM) continue;
+      var g = cv.getContext('2d');
+      var w = cv.width, h = cv.height;
+      g.clearRect(0, 0, w, h);
+      var bg = g.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, br.spec.bgTop);
+      bg.addColorStop(1, br.spec.bgBot);
+      g.fillStyle = bg;
+      g.fillRect(0, 0, w, h);
+      AM.renderCreatureToCanvas(g, br.model, {
+        cx: w * 0.5,
+        cy: h * 0.72,
+        scale: Math.min(w, h) * 0.25,
+        yaw: 0.75 + wsSpeciationState.phase * 0.55 + i * 0.6,
+        pitch: 0.24,
+        phase: wsSpeciationState.phase * 2.2,
+        animation: wsCreature.mode === 'fish' ? 'swimming' : 'walking',
+        stretchX: br.stretchX,
+        stretchY: br.stretchY,
+        groundShadow: true
+      });
+    }
+    wsSpeciationState.rafId = requestAnimationFrame(renderSpeciationPreviewFrame);
+  }
+
+  window.wsOpenFutureSpeciation = function () {
+    var AM = window.AnimalModels;
+    if (!AM) return;
+    if (!wsCreature.model) wsRebuildCreature();
+    var isAq = (wsCreature.mode === 'fish');
+    var specs = [
+      {
+        key: 'arctic',
+        biomeTitle: '❄️ Arctic Tundra Lineage',
+        prefix: 'Arctic',
+        desc: 'Bergmann cold-climate insulation: thicker bulk (+18%), frost-white & glacial-slate camouflage coat.',
+        traits: 'Cold-Hardy · Heavy Insulation · Countershading',
+        sizeMul: 1.18, sxMul: 1.06, syMul: 0.94,
+        pattern: 'countershade', seedOff: 101,
+        bgTop: '#16273a', bgBot: '#0b1220', accent: '#7dd3fc',
+        palette: { primary: '#d8e2ec', secondary: '#f1f5f9', crown: '#8ca3b8', stripe: '#4b6178', horn: '#ece6d8', hoof: '#293544', eye: '#18202c' }
+      },
+      {
+        key: 'desert',
+        biomeTitle: '🏜️ Arid Desert Lineage',
+        prefix: 'Dune',
+        desc: 'Allen heat-radiating frame: leaner agile build (-12% mass), sun-bleached ochre coat & dappled desert camouflage.',
+        traits: 'Heat-Tolerant · Agile Runner · Dappled Camo',
+        sizeMul: 0.88, sxMul: 0.96, syMul: 1.12,
+        pattern: 'dappled_fawn', seedOff: 202,
+        bgTop: '#3a2414', bgBot: '#180f0a', accent: '#fbbf24',
+        palette: { primary: '#c89e64', secondary: '#ebd7b2', crown: '#966b38', stripe: '#63421e', horn: '#f1e7cf', hoof: '#3b2919', eye: '#1c150f' }
+      },
+      isAq ? {
+        key: 'abyssal',
+        biomeTitle: '🌊 Deep-Abyssal Lineage',
+        prefix: 'Abyssal',
+        desc: 'Midnight ocean trench specialist: sleek deep-pressure hull, bioluminescent cyan-violet trim & countershading.',
+        traits: 'Deep Pressure · Bioluminescent · Stealth Hull',
+        sizeMul: 1.08, sxMul: 1.12, syMul: 0.92,
+        pattern: 'marbled_scales', seedOff: 303,
+        bgTop: '#121238', bgBot: '#060714', accent: '#38bdf8',
+        palette: { primary: '#1e3a5f', secondary: '#22d3ee', crown: '#6366f1', stripe: '#0f172a', horn: '#67e8f9', hoof: '#0f172a', eye: '#38bdf8' }
+      } : {
+        key: 'rainforest',
+        biomeTitle: '🌿 Canopy Rainforest Lineage',
+        prefix: 'Canopy',
+        desc: 'Dense tropical jungle specialist: dappled leopard-rosette shadow camo, rich moss-emerald & amber-gold markings.',
+        traits: 'Jungle Stalker · Rosette Camo · High Agility',
+        sizeMul: 0.94, sxMul: 1.08, syMul: 1.02,
+        pattern: 'leopard_spots', seedOff: 303,
+        bgTop: '#143326', bgBot: '#081611', accent: '#4ade80',
+        palette: { primary: '#567848', secondary: '#b8c89a', crown: '#2f4d28', stripe: '#1d2d1a', horn: '#e8d8a8', hoof: '#222b1d', eye: '#eab308' }
+      }
+    ];
+
+    wsSpeciationState.branches = specs.map(function (sp) { return buildSpeciationDescendant(wsCreature, sp); }).filter(Boolean);
+    var grid = document.getElementById('wsSpeciationGrid');
+    if (grid) {
+      grid.innerHTML = wsSpeciationState.branches.map(function (br, idx) {
+        return '<div style="background:#12091d; border:1px solid rgba(255,255,255,0.14); border-top:2px solid ' + br.spec.accent + '; border-radius:6px; padding:9px; display:flex; flex-direction:column; gap:6px;">' +
+          '<div style="font-size:10px; font-weight:800; letter-spacing:0.05em; color:' + br.spec.accent + '; text-transform:uppercase;">' + br.spec.biomeTitle + '</div>' +
+          '<canvas id="wsSpecCv_' + idx + '" width="248" height="162" style="width:100%; height:162px; border-radius:4px; border:1px solid rgba(255,255,255,0.10); display:block;"></canvas>' +
+          '<div style="font-size:13px; font-weight:800; color:#f4ead5; font-family:Georgia,serif;">' + escapeAiHtml(br.name) + '</div>' +
+          '<div style="font-size:9.5px; color:#cbd5e1; line-height:1.35;">' + escapeAiHtml(br.spec.desc) + '</div>' +
+          '<div style="font-size:9px; color:#e5c386;">' + escapeAiHtml(br.spec.traits) + ' · ' + br.sizeScale.toFixed(2) + 'x</div>' +
+          '<div style="display:grid; grid-template-columns:1fr 1fr; gap:5px; margin-top:auto;">' +
+            '<button style="padding:5px; font-size:10px;" onclick="wsLoadSpeciationBranch(' + idx + ')">🎨 Load</button>' +
+            '<button class="btn-primary" style="padding:5px; font-size:10px; font-weight:700;" onclick="wsSeedSpeciationBranch(' + idx + ')">🌍 Seed</button>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+    var modal = document.getElementById('wsSpeciationModal');
+    if (modal) modal.style.display = 'flex';
+    wsSpeciationState.open = true;
+    wsSpeciationState.phase = 0;
+    if (wsSpeciationState.rafId) cancelAnimationFrame(wsSpeciationState.rafId);
+    wsSpeciationState.rafId = requestAnimationFrame(renderSpeciationPreviewFrame);
+    playGameSfx('evolve');
+  };
+
+  window.wsCloseFutureSpeciation = function () {
+    wsSpeciationState.open = false;
+    if (wsSpeciationState.rafId) { cancelAnimationFrame(wsSpeciationState.rafId); wsSpeciationState.rafId = 0; }
+    var modal = document.getElementById('wsSpeciationModal');
+    if (modal) modal.style.display = 'none';
+  };
+
+  window.wsLoadSpeciationBranch = function (idx) {
+    var br = wsSpeciationState.branches[idx];
+    if (!br) return;
+    wsCreature.preset = null;
+    wsCreature.sizeScale = br.sizeScale;
+    wsCreature.stretchX = br.stretchX;
+    wsCreature.stretchY = br.stretchY;
+    wsCreature.palette = Object.assign({}, br.palette);
+    wsCreature.pattern = br.pattern;
+    wsCreature.patternSeed = br.patternSeed;
+    var nmEl = document.getElementById('wsCreatureName');
+    if (nmEl) nmEl.value = br.name;
+    wsCloseFutureSpeciation();
+    wsRebuildCreature();
+    playGameSfx('chime');
+  };
+
+  window.wsSeedSpeciationBranch = function (idx) {
+    var br = wsSpeciationState.branches[idx];
+    if (!br || !br.dna) return;
+    wsCloseFutureSpeciation();
+    ensureSandbox12LiveRunning();
+    spawnAiDnaIntoWorld(safeCloneObj(br.dna), true, false);
+    showToast('🧬 Seeded evolved descendant "' + br.name + '" into Sandbox 1.2!', cam.mapX, cam.mapY);
+  };
+
+  window.wsSeedAllSpeciationBranches = function () {
+    var list = wsSpeciationState.branches.slice();
+    if (!list.length) return;
+    wsCloseFutureSpeciation();
+    ensureSandbox12LiveRunning();
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].dna) {
+        spawnAiDnaIntoWorld(safeCloneObj(list[i].dna), i === 0, false);
+      }
+    }
+    showToast('🌱 Seeded ALL ' + list.length + ' biome-evolved descendants into Sandbox 1.2!', cam.mapX, cam.mapY);
+  };
+
   window.launchWorkshopSolarToSandbox = function () {
     ensureSandbox12LiveRunning();
     openSecretSolarSystem();
@@ -33716,12 +35179,92 @@
     subjectType: 'creature', // 'creature' | 'bone' | 'volcano' | 'landscape'
     subject: null,
     lastUid: null,
+    lastSpId: null,
+    lastTopic: '',
+    recentUids: [],
+    recentTopics: [],
+    recentLineKeys: [],
+    voiceEnabled: false, // STRICTLY DISABLED BY DEFAULT!
     sceneTimer: 0,
     sceneDur: 11.5,
     orbitAng: 0,
     lastNarrationKey: '',
     prevStreetZoom: 1.0
   };
+
+  function stopDocumentarySpeech() {
+    try {
+      if (window.speechSynthesis) window.speechSynthesis.cancel();
+    } catch (eSp) {}
+  }
+
+  function speakDocumentaryLine(text) {
+    if (!docModeState.voiceEnabled || !text) return;
+    try {
+      if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') return;
+      window.speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(String(text).replace(/[^\x20-\x7E\u00C0-\u024F—–°₂]/g, ' ').replace(/\s+/g, ' ').trim());
+      u.rate = 0.93;
+      u.pitch = 0.94;
+      u.volume = 0.85;
+      var voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+      if (voices && voices.length) {
+        var pref = voices.filter(function (v) { return /^en/i.test(v.lang) && /natural|google uk|daniel|george|british|arthur/i.test(v.name); })[0]
+                || voices.filter(function (v) { return /^en/i.test(v.lang); })[0];
+        if (pref) u.voice = pref;
+      }
+      window.speechSynthesis.speak(u);
+    } catch (eSpeak) {}
+  }
+
+  window.toggleDocumentaryVoice = function (forceVal) {
+    docModeState.voiceEnabled = (typeof forceVal === 'boolean') ? forceVal : !docModeState.voiceEnabled;
+    var btn = document.getElementById('btnDocVoiceToggle');
+    if (btn) {
+      btn.textContent = docModeState.voiceEnabled ? '🔊 Voice: ON' : '🔇 Voice: OFF';
+      btn.classList.toggle('active', !!docModeState.voiceEnabled);
+    }
+    if (!docModeState.voiceEnabled) {
+      stopDocumentarySpeech();
+    } else if (docModeState.active) {
+      var nEl = document.getElementById('docNarrationText');
+      if (nEl && nEl.textContent) speakDocumentaryLine(nEl.textContent);
+    }
+    playGameSfx('click');
+  };
+
+  function classifyDocTopic(subjectType, subj) {
+    if (subjectType !== 'creature' || !subj || !subj.dna) return subjectType || 'landscape';
+    var d = subj.dna;
+    var mode = d.genisleMode || inferGenisleModeFromDna(d);
+    if (mode === 'cell' || mode === 'cell_cluster' || mode === 'pre_animal') return mode;
+    var beh = String(subj.behavior || '');
+    if (beh.indexOf('Pack-Flanking') !== -1 || beh.indexOf('Pack Ambush') !== -1) return 'pack_hunt';
+    if (beh.indexOf('Defensive Herd Ring') !== -1 || beh.indexOf('Sheltering Inside Herd') !== -1) return 'herd_ring';
+    if (subj.attackTimer > 0.05 || beh.indexOf('Hunting') !== -1 || beh.indexOf('Stalking') !== -1) return 'hunt';
+    if (subj.sleeping) return 'sleep';
+    if (subj.inBurrow || subj.isDigging) return 'burrow';
+    if (subj.isFlying || subj.isGliding) return 'fly';
+    if (subj.isSwimming) return 'swim';
+    if (subj.grazing) return (beh.indexOf('Drinking') !== -1) ? 'drink' : 'feed';
+    if (mode === 'fish') return 'fish';
+    if (mode === 'insect') return 'insect';
+    return 'roam';
+  }
+
+  function pickFreshDocLine(topicKey, variants) {
+    if (!variants || !variants.length) return '';
+    var freshIdxs = [];
+    for (var i = 0; i < variants.length; i++) {
+      var lk = topicKey + '#' + i;
+      if (docModeState.recentLineKeys.indexOf(lk) === -1) freshIdxs.push(i);
+    }
+    var chosen = freshIdxs.length ? freshIdxs[Math.floor(Math.random() * freshIdxs.length)] : Math.floor(Math.random() * variants.length);
+    var key = topicKey + '#' + chosen;
+    docModeState.recentLineKeys.push(key);
+    if (docModeState.recentLineKeys.length > 16) docModeState.recentLineKeys.shift();
+    return variants[chosen];
+  }
 
   function getDocBiomeName(env) {
     if (!env) return 'Open Terrain';
@@ -33740,63 +35283,113 @@
     var wStr = wLabels[state.activeWeather] || 'Clear Skies';
     var todHr = Math.floor(state.timeOfDay) % 24;
     var timePhrase = (todHr >= 5 && todHr < 9) ? 'At dawn' : (todHr >= 9 && todHr < 17 ? 'Under the daylight sky' : (todHr >= 17 && todHr < 20 ? 'As dusk falls' : 'Under cover of night'));
+    var seas = getCurrentSeasonInfo(subj && subj.y !== undefined ? subj.y : cam.streetY);
+    var tide = getLunarTideAndGravityState();
+    var tideClause = (tide.enabled && tide.strength > 0.1) ? (' · ' + tide.tideLabel.toUpperCase()) : '';
 
     if (subjectType === 'creature' && subj && subj.dna) {
       var d = subj.dna;
       var env = getEnvironmentAt(subj.x, subj.y);
       var biome = getDocBiomeName(env);
+      var bLow = biome.toLowerCase();
       var sz = d.size || 1.0;
       var szWord = sz <= 0.35 ? 'tiny micro-sized' : (sz <= 0.72 ? 'small, agile' : (sz > 2.20 ? 'colossal Infinite-Era' : (d.isGiant ? 'towering giant' : 'medium-sized')));
       var mode = d.genisleMode || inferGenisleModeFromDna(d);
       var dietWord = d.diet === 'carnivore' ? 'carnivore' : (d.diet === 'omnivore' ? 'omnivore' : (d.diet === 'chemotroph' ? 'chemotroph' : 'herbivore'));
-      var eraLine = stgObj.short.toUpperCase() + ' · ' + state.timeByr.toFixed(2) + 'B YR · ' + biome.toUpperCase() + ' · ' + Math.round(env.temp) + '°C · ' + wStr.toUpperCase();
-      var tagLine = sz.toFixed(2) + 'x ' + szWord.charAt(0).toUpperCase() + szWord.slice(1) + ' ' + dietWord.charAt(0).toUpperCase() + dietWord.slice(1) + (d.hasWings ? ' · Winged' : '') + (d.hornStyle && d.hornStyle !== 'none' ? ' · Horned' : '');
+      var topic = classifyDocTopic('creature', subj);
+      var eraLine = stgObj.short.toUpperCase() + ' · ' + state.timeByr.toFixed(2) + 'B YR · ' + seas.name.toUpperCase() + ' · ' + biome.toUpperCase() + ' · ' + Math.round(env.temp) + '°C · ' + wStr.toUpperCase() + tideClause;
+      var roleBadge = subj.packRole ? (' · ' + subj.packRole) : (subj.herdRole ? (' · ' + subj.herdRole) : '');
+      var tagLine = sz.toFixed(2) + 'x ' + szWord.charAt(0).toUpperCase() + szWord.slice(1) + ' ' + dietWord.charAt(0).toUpperCase() + dietWord.slice(1) + (d.hasWings ? ' · Winged' : '') + roleBadge;
 
       var text = '';
-      if (mode === 'cell') {
-        text = 'Deep beside a superheated hydrothermal vent, this microscopic ' + d.commonName + ' draws chemical energy from the mineral plume. When its internal energy peaks, it pinches and splits via mitosis — the earliest spark of life on ' + world.name + '.';
-      } else if (mode === 'cell_cluster') {
-        text = 'A pivotal leap in planetary history: instead of drifting apart after dividing, these ' + (subj.clusterCount || 3) + ' living cells cling together in a cooperative colony — laying the foundation for future multicellular organisms.';
-      } else if (mode === 'pre_animal') {
-        var weirdDesc = subj.weirdMode === 'spiral' ? 'spiraling erratically through ocean currents'
-          : (subj.weirdMode === 'pulse_jet' ? 'pulsing its translucent body in rhythmic water jets'
-          : (subj.weirdMode === 'vortex' ? 'sweeping into a swirling collective vortex with nearby drifters'
-          : (subj.weirdMode === 'flip_freeze' ? 'spinning and freezing in place with primitive nerve reflexes'
-          : 'drifting gently with a soft bioluminescent shimmer')));
-        text = 'Before true animals ever evolved, translucent pre-animal colonies like ' + d.commonName + ' dominate the seas — here seen ' + weirdDesc + ' across the ' + biome.toLowerCase() + '.';
-      } else if (subj.attackTimer > 0.05 || (subj.behavior && subj.behavior.indexOf('Hunting') !== -1) || (subj.behavior && subj.behavior.indexOf('Stalking') !== -1)) {
-        text = timePhrase + ', a ' + szWord + ' ' + d.commonName + ' locks onto its target across the ' + biome.toLowerCase() + '. Powered by sharp predatory instincts' + (d.hornStyle && d.hornStyle !== 'none' ? ' and formidable horns' : '') + ', every chase tests the balance of survival.';
-      } else if (subj.sleeping) {
-        text = 'As stillness settles over the ' + biome.toLowerCase() + ', this ' + d.commonName + ' folds its limbs and sleeps completely motionless — conserving vital energy until it is safe to forage again.';
-      } else if (subj.inBurrow || subj.isDigging) {
-        text = 'At just ' + sz.toFixed(2) + 'x scale, this ' + d.commonName + ' relies on burrowing and digging into the soil for shelter — a clever survival strategy that shields small Genisles from larger predators and harsh weather.';
-      } else if (subj.isFlying || subj.isGliding) {
-        text = subj.isGliding
-          ? 'Too massive at ' + sz.toFixed(2) + 'x for constant flapping, this winged ' + d.commonName + ' spreads its broad wings to glide effortlessly on warm air currents above the ' + biome.toLowerCase() + '.'
-          : 'Taking to the skies above the ' + biome.toLowerCase() + ', this ' + szWord + ' winged ' + d.commonName + ' beats its wings to cross vast distances and even soar cleanly over open water.';
-      } else if (subj.isSwimming) {
-        text = 'Venturing off dry land, this ' + d.commonName + ' swims across open water — carefully spending its breath (' + Math.round(subj.oxygen || 100) + '% O₂) as it paddles toward the distant shore.';
-      } else if (subj.grazing) {
-        if (subj.behavior && subj.behavior.indexOf('Drinking') !== -1) {
-          text = 'Drawn to a vital water source along the ' + biome.toLowerCase() + ', this thirsty ' + d.commonName + ' lowers its head to drink — replenishing its hydration before trekking back inland.';
-        } else if (d.diet === 'carnivore') {
-          text = 'At a fallen carcass on the ' + biome.toLowerCase() + ', this ' + d.commonName + ' feeds on fresh meat to restore its strength — leaving behind remains that will eventually weather into bleached bones.';
-        } else {
-          text = timePhrase + ', this ' + szWord + ' ' + d.commonName + ' stops at a rich plant food source in the ' + biome.toLowerCase() + ', feeding calmly to maintain its energy (' + Math.round(subj.energy || 80) + '%) and fuel growth.';
-        }
-      } else if (mode === 'fish') {
-        text = 'Gliding smoothly through the ' + biome.toLowerCase() + ' of ' + world.name + ', this ' + szWord + ' aquatic ' + d.commonName + ' navigates the ocean currents, constantly alert for both food sources and rival marine ' + (d.diet === 'carnivore' ? 'competitors.' : 'predators.');
-      } else if (mode === 'insect') {
-        text = 'Scuttling across the ' + biome.toLowerCase() + ' on jointed legs, this ' + szWord + ' insectoid ' + d.commonName + ' thrives in the undergrowth — part of the tireless arthropod lineage shaping life on land.';
+      if (topic === 'cell') {
+        text = pickFreshDocLine('cell', [
+          'Deep beside a superheated hydrothermal vent, this microscopic ' + d.commonName + ' draws chemical energy from the mineral plume before splitting via mitosis.',
+          'In the pitch-black abyss of ' + world.name + ', primitive ' + d.commonName + ' cells harvest volcanic chemistry — the earliest spark of living evolution.',
+          'Clinging close to warm vent fissures, ' + d.commonName + ' converts raw minerals into fuel, dividing steadily into the first ocean colonies.'
+        ]);
+      } else if (topic === 'cell_cluster') {
+        text = pickFreshDocLine('cell_cluster', [
+          'A pivotal leap in planetary history: instead of drifting apart after dividing, these ' + (subj.clusterCount || 3) + ' cells cling together in a cooperative colony.',
+          'Bonded into a single drifting cluster, ' + d.commonName + ' pioneers multicellular teamwork across the primordial seas of ' + world.name + '.'
+        ]);
+      } else if (topic === 'pre_animal') {
+        text = pickFreshDocLine('pre_animal', [
+          'Before true animals ever evolved, translucent pre-animal colonies like ' + d.commonName + ' drift across the ' + bLow + ' with primitive rhythmic pulses.',
+          'Glowing faintly beneath the ' + seas.name.toLowerCase() + ' currents, this translucent ' + d.commonName + ' tests early nerve reflexes in the ancient ocean.'
+        ]);
+      } else if (topic === 'pack_hunt') {
+        text = pickFreshDocLine('pack_hunt', [
+          timePhrase + ', coordinated ' + d.commonName + ' packmates fan out on flanking arcs across the ' + bLow + ' — closing every escape route around their prey.',
+          'Teamwork multiplies predatory power: this ' + d.commonName + ' angles wide on the flank while its packmates press forward through the ' + seas.name.toLowerCase() + ' air.',
+          'In a textbook pack ambush across the ' + bLow + ', multiple ' + d.commonName + ' hunters synchronize their pursuit to bring down a wary target.'
+        ]);
+      } else if (topic === 'herd_ring') {
+        text = pickFreshDocLine('herd_ring', [
+          'Sensing danger in the ' + bLow + ', adult ' + d.commonName + ' lock shoulders into a defensive herd ring — shielding their younglings tucked safely at the center.',
+          'United against a prowling predator, this ' + d.commonName + ' stands its ground on the perimeter of the herd, turning numbers into a living fortress.',
+          'Instinctive parental defense takes hold: young ' + d.commonName + ' dash inward while full-grown adults face outward to deter the attack.'
+        ]);
+      } else if (topic === 'hunt') {
+        text = pickFreshDocLine('hunt', [
+          timePhrase + ', a ' + szWord + ' ' + d.commonName + ' locks onto its target across the ' + bLow + '. Every stride tests the razor-thin balance of survival.',
+          'Exploding into a focused sprint through the ' + seas.name.toLowerCase() + ' ' + bLow + ', this ' + d.commonName + ' relies on pure speed and sharp predatory instincts.',
+          'Tension rises across the ' + bLow + ' as a determined ' + d.commonName + ' stalks forward, waiting for the exact moment to pounce.'
+        ]);
+      } else if (topic === 'sleep') {
+        text = pickFreshDocLine('sleep', [
+          'As stillness settles over the ' + bLow + ', this ' + d.commonName + ' folds its limbs and sleeps completely motionless — conserving vital energy.',
+          'Hidden in the quiet of ' + seas.name.toLowerCase() + ', this resting ' + d.commonName + ' lowers its metabolism until it is safe to forage again.',
+          'Even in a competitive biosphere, rest is essential: this ' + d.commonName + ' sleeps peacefully along the ' + bLow + '.'
+        ]);
+      } else if (topic === 'burrow') {
+        text = pickFreshDocLine('burrow', [
+          'At just ' + sz.toFixed(2) + 'x scale, this ' + d.commonName + ' digs into the soil for shelter — outsmarting larger predators and harsh ' + seas.name.toLowerCase() + ' weather.',
+          'Beneath the surface of the ' + bLow + ', burrowing gives this small ' + d.commonName + ' a cool, hidden sanctuary away from danger.'
+        ]);
+      } else if (topic === 'fly') {
+        text = pickFreshDocLine('fly', [
+          subj.isGliding
+            ? 'Spread wide on ' + seas.name.toLowerCase() + ' air currents, this massive ' + d.commonName + ' glides effortlessly above the ' + bLow + '.'
+            : 'Taking to the skies above the ' + bLow + ', this winged ' + d.commonName + ' beats its wings to cross valleys and open water alike.',
+          'From high above ' + world.name + ', aerial species like ' + d.commonName + ' scout food sources and evade ground-bound hunters with ease.'
+        ]);
+      } else if (topic === 'swim') {
+        text = pickFreshDocLine('swim', [
+          'Venturing off dry land, this ' + d.commonName + ' paddles steadily across open water (' + Math.round(subj.oxygen || 100) + '% O₂) toward the far shoreline.',
+          'Even terrestrial Genisles brave the ' + (tide.enabled ? tide.tideLabel.toLowerCase() + ' ' : '') + 'waters — here a ' + d.commonName + ' swims determinedly across the channel.'
+        ]);
+      } else if (topic === 'drink') {
+        text = pickFreshDocLine('drink', [
+          'Drawn to the water’s edge along the ' + bLow + ', this thirsty ' + d.commonName + ' lowers its head to drink before trekking back inland.',
+          'Fresh water is the lifeblood of ' + world.name + ': during ' + seas.name.toLowerCase() + ', this ' + d.commonName + ' pauses carefully at the shore to rehydrate.'
+        ]);
+      } else if (topic === 'feed') {
+        text = pickFreshDocLine('feed', [
+          d.diet === 'carnivore'
+            ? 'At a fallen carcass on the ' + bLow + ', this ' + d.commonName + ' feeds to restore its strength — leaving behind bones that will endure for half a billion years.'
+            : (timePhrase + ', this ' + szWord + ' ' + d.commonName + ' pauses at a rich patch of flora in the ' + bLow + ', grazing calmly to rebuild its energy.'),
+          'With ' + seas.name.toLowerCase() + ' shaping food availability across the ' + bLow + ', this ' + d.commonName + ' takes advantage of an abundant meal.'
+        ]);
+      } else if (topic === 'fish') {
+        text = pickFreshDocLine('fish', [
+          'Gliding smoothly through the ' + bLow + ' of ' + world.name + ', this ' + szWord + ' ' + d.commonName + ' rides the ' + (tide.enabled ? tide.tideLabel.toLowerCase() : 'ocean') + ' currents.',
+          'Beneath the waves, ' + d.commonName + ' cruises through the ' + bLow + ', constantly alert for food and rival marine ' + (d.diet === 'carnivore' ? 'competitors.' : 'predators.'),
+          'Sculpted by hydro-dynamics, this ' + d.commonName + ' patrols the ' + bLow + ' as shifting ' + seas.name.toLowerCase() + ' temperatures stir the sea.'
+        ]);
+      } else if (topic === 'insect') {
+        text = pickFreshDocLine('insect', [
+          'Scuttling across the ' + bLow + ' on jointed limbs, this ' + szWord + ' insectoid ' + d.commonName + ' thrives among the undergrowth.',
+          'Small yet relentless, ' + d.commonName + ' explores the ' + seas.name.toLowerCase() + ' floor — part of the tireless arthropod lineage shaping land ecosystems.'
+        ]);
       } else {
-        var extraTrait = sz > 2.20
-          ? ' Towering above the landscape as a true Infinite-Era titan, few threats dare challenge its path.'
-          : (d.isGiant ? ' Its giant stature makes it a fearless heavyweight of its biome.'
-          : (state.activeWeather !== 'clear' ? (' Even amidst ' + wStr.toLowerCase() + ', it presses forward in search of food, water, and shelter.')
-          : ' It roams steadily across its territory, adapting generation by generation to the changing planet.'));
-        text = timePhrase + ', this ' + szWord + ' ' + d.commonName + ' (' + (subj.lifeStage || 'Adult') + ') traverses the ' + biome.toLowerCase() + ' — currently ' + String(subj.behavior || 'exploring its habitat').replace(/[^\x20-\x7E]/g, '').trim().toLowerCase() + '.' + extraTrait;
+        text = pickFreshDocLine('roam', [
+          timePhrase + ' during ' + seas.name.toLowerCase() + ', this ' + szWord + ' ' + d.commonName + ' (' + (subj.lifeStage || 'Adult') + ') ranges steadily across the ' + bLow + '.',
+          'Across the ' + bLow + ' of ' + world.name + ', this ' + d.commonName + ' patrols its home territory — adapting generation by generation to shifting climates.',
+          'As ' + seas.name.toLowerCase() + ' unfolds under ' + wStr.toLowerCase() + ', this ' + (subj.lifeStage || 'Adult').toLowerCase() + ' ' + d.commonName + ' moves deliberately in search of fresh forage and safe ground.'
+        ]);
       }
-      return { eraLine: eraLine, title: d.commonName, tag: tagLine, text: text };
+      return { eraLine: eraLine, title: d.commonName, tag: tagLine, text: text, topic: topic };
     }
 
     if (subjectType === 'bone' && subj) {
@@ -33807,7 +35400,11 @@
         eraLine: stgObj.short.toUpperCase() + ' · ' + state.timeByr.toFixed(2) + 'B YR · ' + bBiome.toUpperCase() + ' · NATURAL FOSSIL RECORD',
         title: (subj.name || 'Ancient Genisle') + ' Skeleton',
         tag: 'Natural Remains · ' + remMyr + 'M yr until erosion',
-        text: 'Resting quietly upon the ' + bBiome.toLowerCase() + ', these bleached bones are all that remain of a ' + (subj.name || 'fallen Genisle') + ' whose body decomposed at ' + (subj.eraByr || state.timeByr.toFixed(2)) + 'B yr. Over the next ' + remMyr + ' million years, wind and time will gradually erase even this final monument.'
+        topic: 'bone',
+        text: pickFreshDocLine('bone', [
+          'Resting quietly upon the ' + bBiome.toLowerCase() + ', these bleached bones are all that remain of a ' + (subj.name || 'fallen Genisle') + ' from ' + (subj.eraByr || state.timeByr.toFixed(2)) + 'B yr.',
+          'A silent chapter of evolutionary history: over the next ' + remMyr + ' million years, ' + seas.name.toLowerCase() + ' winds and rain will slowly erase these remains of ' + (subj.name || 'an ancient Genisle') + '.'
+        ])
       };
     }
 
@@ -33816,19 +35413,27 @@
         eraLine: stgObj.short.toUpperCase() + ' · ' + state.timeByr.toFixed(2) + 'B YR · VOLCANIC RIDGE · ' + wStr.toUpperCase(),
         title: 'Active Planetary Volcano',
         tag: 'Tectonic Force · ' + volcanoes.length + ' Volcanoes Worldwide',
-        text: 'Deep magma chambers continually reshape ' + world.name + '. Towering volcanic cones vent heat, ash, and mineral-rich rock — both a sudden hazard to nearby wildlife and the geological engine that sustains a living atmosphere.'
+        topic: 'volcano',
+        text: pickFreshDocLine('volcano', [
+          'Deep magma chambers continually reshape ' + world.name + ', venting heat and mineral-rich stone that sustain a living atmosphere.',
+          'Towering over the horizon, this active volcanic cone reminds every lineage that geology is the ultimate architect of evolution.'
+        ])
       };
     }
 
     return {
-      eraLine: stgObj.short.toUpperCase() + ' · ' + state.timeByr.toFixed(2) + 'B YR · ' + wStr.toUpperCase(),
-      title: world.name + ' · Primordial Vista',
+      eraLine: stgObj.short.toUpperCase() + ' · ' + state.timeByr.toFixed(2) + 'B YR · ' + seas.name.toUpperCase() + ' · ' + wStr.toUpperCase() + tideClause,
+      title: world.name + ' · ' + seas.label + ' Vista',
       tag: 'Planetary Observation · ' + creatures.length + ' Living Organisms',
-      text: 'Across ' + world.name + ', shifting climates, drifting continents, and natural selection silently sculpt the biosphere. As millions of years pass, new Genisle lineages will emerge, adapt, and compete across land and sea.'
+      topic: 'landscape',
+      text: pickFreshDocLine('landscape', [
+        'Across ' + world.name + ', ' + seas.name.toLowerCase() + ' climates, drifting continents, and natural selection silently sculpt the biosphere.',
+        'From polar auroras to ' + (tide.enabled ? tide.tideLabel.toLowerCase() + ' coasts' : 'coastal shelves') + ', millions of years of quiet adaptation continuously reshape life on ' + world.name + '.'
+      ])
     };
   }
 
-  function applyDocCaptionUI(info) {
+  function applyDocCaptionUI(info, speakNow) {
     var eEl = document.getElementById('docEraLine');
     var tEl = document.getElementById('docSubjectTitle');
     var gEl = document.getElementById('docSubjectTag');
@@ -33837,49 +35442,76 @@
     if (tEl) tEl.textContent = info.title;
     if (gEl) gEl.textContent = info.tag;
     if (nEl) nEl.textContent = info.text;
+    if (speakNow && docModeState.voiceEnabled) {
+      speakDocumentaryLine(info.text);
+    }
   }
 
   function pickNextDocumentarySubject() {
     var bestScore = -999;
     var bestType = 'landscape';
     var bestSubj = null;
+    var bestTopic = 'landscape';
 
     if (creatures.length > 0) {
-      var sampleStep = Math.max(1, Math.floor(creatures.length / 45));
+      var sampleStep = Math.max(1, Math.floor(creatures.length / 55));
       for (var i = 0; i < creatures.length; i += sampleStep) {
         var c = creatures[i];
         if (!c || !c.dna) continue;
-        var sc = Math.random() * 18;
-        if (c.uid && c.uid === docModeState.lastUid) sc -= 45;
-        if (c.attackTimer > 0.05) sc += 34;
-        if (c.isFlying || c.isGliding) sc += 24;
-        if (c.isSwimming) sc += 22;
-        if (c.grazing) sc += 20;
-        if (c.inBurrow || c.isDigging) sc += 18;
-        if (c.sleeping) sc += 14;
-        if (c.dna.isGiant || (c.dna.size || 1) > 1.55) sc += 22;
-        if ((c.dna.size || 1) <= 0.45 && !isCellOrCellBody(c.dna)) sc += 14;
-        if (c.dna.habitat === 'land') sc += 8;
-        if (sc > bestScore) { bestScore = sc; bestType = 'creature'; bestSubj = c; }
+        var cTopic = classifyDocTopic('creature', c);
+        var sc = Math.random() * 16;
+        // STRICT ANTI-REPEAT: never feature the same creature, species, or identical scene topic twice in a row!
+        var uidPos = docModeState.recentUids.lastIndexOf(c.uid);
+        if (uidPos >= 0) {
+          var recency = docModeState.recentUids.length - 1 - uidPos;
+          sc -= (recency < 3 ? 130 : 55);
+        }
+        if (c.spId && c.spId === docModeState.lastSpId) sc -= 32;
+        if (cTopic === docModeState.lastTopic) sc -= 88;
+        else if (docModeState.recentTopics.indexOf(cTopic) !== -1) sc -= 28;
+
+        // Reward vivid, dynamic ecological scenes!
+        if (cTopic === 'pack_hunt') sc += 44;
+        else if (cTopic === 'herd_ring') sc += 42;
+        else if (cTopic === 'hunt') sc += 32;
+        else if (cTopic === 'fly') sc += 24;
+        else if (cTopic === 'swim') sc += 22;
+        else if (cTopic === 'drink' || cTopic === 'feed') sc += 20;
+        else if (cTopic === 'burrow') sc += 18;
+        else if (cTopic === 'sleep') sc += 14;
+        if (c.dna.isGiant || (c.dna.size || 1) > 1.55) sc += 14;
+        if ((c.dna.size || 1) <= 0.45 && !isCellOrCellBody(c.dna)) sc += 10;
+        if (c.dna.habitat === 'land') sc += 6;
+        if (sc > bestScore) { bestScore = sc; bestType = 'creature'; bestSubj = c; bestTopic = cTopic; }
       }
     }
-    if ((bestSubj === null || Math.random() < 0.14) && fossilSites.length > 0) {
+    if ((bestSubj === null || (docModeState.lastTopic !== 'bone' && Math.random() < 0.12)) && fossilSites.length > 0) {
       var bPick = fossilSites[Math.floor(Math.random() * fossilSites.length)];
       if (bPick && (bPick.expiresAtByr === undefined || state.timeByr < bPick.expiresAtByr)) {
-        bestType = 'bone'; bestSubj = bPick;
+        bestType = 'bone'; bestSubj = bPick; bestTopic = 'bone';
       }
-    } else if (bestSubj === null && volcanoes.length > 0) {
+    } else if (bestSubj === null && volcanoes.length > 0 && docModeState.lastTopic !== 'volcano') {
       bestType = 'volcano';
       bestSubj = volcanoes[Math.floor(Math.random() * volcanoes.length)];
+      bestTopic = 'volcano';
     }
 
     docModeState.subjectType = bestType;
     docModeState.subject = bestSubj;
     docModeState.lastUid = (bestType === 'creature' && bestSubj) ? bestSubj.uid : null;
+    docModeState.lastSpId = (bestType === 'creature' && bestSubj) ? bestSubj.spId : null;
+    docModeState.lastTopic = bestTopic;
+    if (bestType === 'creature' && bestSubj && bestSubj.uid !== undefined) {
+      docModeState.recentUids.push(bestSubj.uid);
+      if (docModeState.recentUids.length > 8) docModeState.recentUids.shift();
+    }
+    docModeState.recentTopics.push(bestTopic);
+    if (docModeState.recentTopics.length > 4) docModeState.recentTopics.shift();
+
     docModeState.sceneTimer = 0;
     docModeState.sceneDur = (bestType === 'creature') ? 11.5 : 8.5;
     docModeState.orbitAng = 0;
-    docModeState.lastNarrationKey = '';
+    docModeState.lastNarrationKey = bestTopic;
     // Pick clearest front-3/4 viewing angle with NO hill/ridge blocking line-of-sight to the featured creature!
     docModeState.baseViewOffset = 0.72;
     if (bestType === 'creature' && bestSubj && bestSubj.dna) {
@@ -33910,7 +35542,7 @@
     cam.followCreature = null;
     if (cam.possessedCreature) releasePossessedCreature();
     positionDocCameraOnSubject(1.0);
-    applyDocCaptionUI(buildDocumentaryNarration(bestType, bestSubj));
+    applyDocCaptionUI(buildDocumentaryNarration(bestType, bestSubj), true);
   }
 
   function positionDocCameraOnSubject(lerpFactor) {
@@ -34018,10 +35650,10 @@
     if (bar) bar.style.width = clamp((docModeState.sceneTimer / Math.max(1, docModeState.sceneDur)) * 100, 0, 100).toFixed(1) + '%';
     if (docModeState.subjectType === 'creature' && docModeState.subject) {
       var cLive = docModeState.subject;
-      var nKey = (cLive.behavior || '') + '|' + (cLive.grazing ? 1 : 0) + '|' + (cLive.sleeping ? 1 : 0) + '|' + (cLive.isSwimming ? 1 : 0) + '|' + (cLive.isFlying ? 1 : 0) + '|' + Math.floor(docModeState.sceneTimer * 0.5);
-      if (nKey !== docModeState.lastNarrationKey) {
-        docModeState.lastNarrationKey = nKey;
-        applyDocCaptionUI(buildDocumentaryNarration('creature', cLive));
+      var liveTopic = classifyDocTopic('creature', cLive);
+      if (liveTopic !== docModeState.lastNarrationKey && docModeState.sceneTimer > 2.2) {
+        docModeState.lastNarrationKey = liveTopic;
+        applyDocCaptionUI(buildDocumentaryNarration('creature', cLive), false);
       }
     }
   }
@@ -34031,6 +35663,7 @@
       toggleDocumentaryGoToMode(true);
       return;
     }
+    stopDocumentarySpeech();
     pickNextDocumentarySubject();
   };
 
@@ -34043,6 +35676,11 @@
     docModeState.active = nextOn;
     var ov = document.getElementById('docModeOverlay');
     if (ov) ov.style.display = nextOn ? 'block' : 'none';
+    var vBtn = document.getElementById('btnDocVoiceToggle');
+    if (vBtn) {
+      vBtn.textContent = docModeState.voiceEnabled ? '🔊 Voice: ON' : '🔇 Voice: OFF';
+      vBtn.classList.toggle('active', !!docModeState.voiceEnabled);
+    }
     if (nextOn) {
       docModeState.prevStreetZoom = cam.streetZoom || 1.0;
       closeAllDrawers();
@@ -34050,6 +35688,7 @@
       pickNextDocumentarySubject();
       playGameSfx('chime');
     } else {
+      stopDocumentarySpeech();
       cam.streetZoom = clamp(docModeState.prevStreetZoom || 1.0, 0.55, 2.80);
       syncMainZoomSlider();
     }
