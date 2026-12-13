@@ -41,6 +41,13 @@ On launch, a live **rotating 3D split-planet screen** (accompanied by procedural
 
 ---
 
+## Play Online (GitHub Pages)
+
+- **Main Game**: https://jamiephutchins.github.io/Planet/
+- **Standalone 3D Creature Studio**: https://jamiephutchins.github.io/Planet/animal_models_viewer.html
+
+---
+
 ## Quick Start
 
 ### Option 1 — Run Locally (Recommended)
