@@ -1,0 +1,5468 @@
+/**
+ * ============================================================================
+ *  ANIMAL_MODELS.JS — Spore-Style 3D Modular Creature Engine & Seam Gap Filler
+ * ============================================================================
+ *  Features:
+ *   1. True 3D Low-Poly Triangle Mesh Kernel (lofted organic surfaces, parallel-
+ *      transport tubes, angular craniums, bilateral symmetry with winding fix).
+ *   2. 10,800+ Distinct Procedural 3D Parts across 7 Spore categories:
+ *        - body (2,000)  - head (1,600)  - horn (1,600)  - leg (1,800)
+ *        - arm  (1,400)  - eye  (1,200)  - tail (1,200)
+ *      Every part ID deterministically builds real 3D geometry + boundary rings.
+ *   3. Geometric 3D Gap & Seam Filler (`GapFiller`):
+ *      Detects every parent->child attachment boundary, projects flared host
+ *      rings flush into parent surfaces, aligns ring phase to prevent twisting,
+ *      and lofts multi-ring color-blended faceted muscle/skin bridges that
+ *      eliminate floating seams and weird gaps.
+ *   4. High-Fidelity Replication of the Reference Creature ("Azure Spire-Strider"):
+ *      Tall sloping-back slate-blue ungulate with copper-brown cranial cap,
+ *      twin forward ivory needle horns, warm brow patches & glossy eyes,
+ *      withers dorsal spikes, mid-back spinelets, pale silver-grey saddle patch,
+ *      short stubby tail, okapi-striped legs, and dark espresso cloven hooves.
+ *   5. Built-in Zero-Dependency Canvas 2D Flat-Shaded 3D Renderer + Skeletal
+ *      Gait Animation + OBJ Export + Genesis Engine 3D Drop-In Adapter.
+ * ============================================================================
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory();
+  } else {
+    root.AnimalModels = factory();
+  }
+}(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  // ==========================================================================
+  // 1. VECTOR, COLOR & MATH UTILITIES
+  // ==========================================================================
+  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+
+  function v3(x, y, z) { return [x || 0, y || 0, z || 0]; }
+  function v3Add(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+  function v3Sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+  function v3Scale(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
+  function v3Dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function v3Cross(a, b) {
+    return [
+      a[1] * b[2] - a[2] * b[1],
+      a[2] * b[0] - a[0] * b[2],
+      a[0] * b[1] - a[1] * b[0]
+    ];
+  }
+  function v3Len(a) { return Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]); }
+  function v3Dist(a, b) { return v3Len(v3Sub(a, b)); }
+  function v3Norm(a) {
+    var l = v3Len(a);
+    return l > 1e-8 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 1, 0];
+  }
+  function v3Lerp(a, b, t) {
+    return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+  }
+  function v3Clone(a) { return [a[0], a[1], a[2]]; }
+
+  function rotateEulerXYZ(p, rx, ry, rz) {
+    var x = p[0], y = p[1], z = p[2];
+    if (rx) {
+      var cx = Math.cos(rx), sx = Math.sin(rx);
+      var y1 = y * cx - z * sx;
+      var z1 = y * sx + z * cx;
+      y = y1; z = z1;
+    }
+    if (ry) {
+      var cy = Math.cos(ry), sy = Math.sin(ry);
+      var x2 = x * cy + z * sy;
+      var z2 = -x * sy + z * cy;
+      x = x2; z = z2;
+    }
+    if (rz) {
+      var cz = Math.cos(rz), sz = Math.sin(rz);
+      var x3 = x * cz - y * sz;
+      var y3 = x * sz + y * cz;
+      x = x3; y = y3;
+    }
+    return [x, y, z];
+  }
+
+  function hexToRgb(hex) {
+    if (Array.isArray(hex)) return hex.slice(0, 3);
+    var h = String(hex || '#64748b').replace('#', '');
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    var n = parseInt(h, 16);
+    if (isNaN(n)) return [100, 116, 139];
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  function rgbToHex(r, g, b) {
+    var rr = clamp(Math.round(r), 0, 255).toString(16);
+    var gg = clamp(Math.round(g), 0, 255).toString(16);
+    var bb = clamp(Math.round(b), 0, 255).toString(16);
+    return '#' + (rr.length < 2 ? '0' + rr : rr) +
+                 (gg.length < 2 ? '0' + gg : gg) +
+                 (bb.length < 2 ? '0' + bb : bb);
+  }
+
+  function lerpHex(c1, c2, t) {
+    var a = hexToRgb(c1), b = hexToRgb(c2);
+    return rgbToHex(lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t));
+  }
+
+  function shadeHex(hex, mult) {
+    var c = hexToRgb(hex);
+    return rgbToHex(c[0] * mult, c[1] * mult, c[2] * mult);
+  }
+
+  function hslToHex(h, s, l) {
+    var hh = ((h % 360) + 360) % 360 / 360;
+    var ss = clamp(s, 0, 100) / 100;
+    var ll = clamp(l, 0, 100) / 100;
+    function hue2rgb(p, q, t) {
+      if (t < 0) t += 1;
+      if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    }
+    var r, g, b;
+    if (ss === 0) {
+      r = g = b = ll;
+    } else {
+      var q = ll < 0.5 ? ll * (1 + ss) : ll + ss - ll * ss;
+      var p = 2 * ll - q;
+      r = hue2rgb(p, q, hh + 1 / 3);
+      g = hue2rgb(p, q, hh);
+      b = hue2rgb(p, q, hh - 1 / 3);
+    }
+    return rgbToHex(r * 255, g * 255, b * 255);
+  }
+
+  function generateRandomPalette(rng, mode) {
+    var r = rng || Math.random;
+    var m = mode || 'land';
+    if (m === 'cell' || m === 'pre_animal') {
+      // Soft organic translucent oceanic bio-hues (teal, sea-green, pale cyan, soft amber)
+      var cellHues = [168, 186, 145, 198, 42, 128];
+      var ch = cellHues[Math.floor(r() * cellHues.length)] + (r() - 0.5) * 20;
+      return {
+        primary:   hslToHex(ch, 46 + r() * 20, 52 + r() * 14),
+        secondary: hslToHex((ch + 28) % 360, 58 + r() * 18, 66 + r() * 10),
+        chest:     hslToHex((ch + 14) % 360, 50, 70),
+        stripe:    hslToHex((ch + 16) % 360, 48, 42),
+        crown:     hslToHex((ch + 44) % 360, 68, 68),
+        brow:      hslToHex(ch, 42, 38),
+        horn:      hslToHex((ch + 30) % 360, 55, 76),
+        hoof:      hslToHex(ch, 35, 30),
+        eye:       '#0f172a'
+      };
+    }
+    if (m === 'fish') {
+      // Realistic oceanic & reef fish palettes (coral-rose, slate-blue, seafoam, bronze-kelp, reef-gold, silver-pelagic)
+      var fishPresets = [
+        { h: 356, s: 26, l: 46, fh: 188, fs: 34, fl: 44 }, // Dusty rose & seafoam teal (Sailfish)
+        { h: 208, s: 28, l: 42, fh: 196, fs: 32, fl: 30 }, // Pelagic steel-blue & slate
+        { h: 176, s: 30, l: 40, fh: 194, fs: 40, fl: 28 }, // Ocean teal & deep marine
+        { h: 32,  s: 36, l: 48, fh: 22,  fs: 38, fl: 32 }, // Warm amber-reef & copper
+        { h: 152, s: 22, l: 42, fh: 168, fs: 28, fl: 28 }, // Kelp-green & deep jade
+        { h: 224, s: 20, l: 44, fh: 205, fs: 26, fl: 32 }, // Deep mackerel silver-indigo
+        { h: 16,  s: 34, l: 46, fh: 192, fs: 28, fl: 38 }  // Terracotta snapper & slate-teal
+      ];
+      var fp = fishPresets[Math.floor(r() * fishPresets.length)];
+      var fh = fp.h + (r() - 0.5) * 14;
+      var finH = fp.fh + (r() - 0.5) * 16;
+      return {
+        primary:   hslToHex(fh, clamp(fp.s + (r() - 0.5) * 10, 12, 46), clamp(fp.l + (r() - 0.5) * 8, 34, 58)),
+        secondary: hslToHex(200 + (r() - 0.5) * 20, 10 + r() * 10, 62 + r() * 12),
+        chest:     hslToHex(200 + (r() - 0.5) * 18, 8 + r() * 10, 72 + r() * 10),
+        stripe:    hslToHex(finH, clamp(fp.fs + (r() - 0.5) * 10, 18, 48), clamp(fp.fl - 8, 20, 38)),
+        crown:     hslToHex(finH, clamp(fp.fs + (r() - 0.5) * 10, 18, 48), clamp(fp.fl + 8, 36, 56)),
+        brow:      hslToHex(fh, 20, 34),
+        horn:      hslToHex(finH, 28, 56),
+        hoof:      hslToHex(finH, 36, 22),
+        eye:       '#0c1322'
+      };
+    }
+    if (m === 'insect') {
+      // Naturalistic savanna, woodland & beetle chitin tones (olive-khaki, bark, ochre, moss, bronze)
+      var insPresets = [
+        { h: 48,  s: 24, l: 42 }, // Savanna olive-khaki (Spine-Weaver)
+        { h: 32,  s: 30, l: 34 }, // Bark-umber beetle
+        { h: 74,  s: 24, l: 38 }, // Woodland moss mantis
+        { h: 22,  s: 34, l: 36 }, // Russet-bronze ant/beetle
+        { h: 42,  s: 28, l: 46 }, // Dry-grass ochre locust
+        { h: 148, s: 24, l: 30 }  // Forest dark-emerald scarab
+      ];
+      var ip = insPresets[Math.floor(r() * insPresets.length)];
+      var ih = ip.h + (r() - 0.5) * 14;
+      var isat = clamp(ip.s + (r() - 0.5) * 8, 14, 40);
+      var ilit = clamp(ip.l + (r() - 0.5) * 8, 24, 52);
+      return {
+        primary:   hslToHex(ih, isat, ilit),
+        secondary: hslToHex(ih + 4, Math.max(10, isat - 4), clamp(ilit + 16, 40, 68)),
+        chest:     hslToHex(ih, isat, clamp(ilit + 8, 32, 58)),
+        stripe:    hslToHex(ih - 4, clamp(isat + 6, 18, 44), clamp(ilit - 18, 12, 26)),
+        crown:     hslToHex(ih - 6, isat + 4, clamp(ilit - 10, 16, 36)),
+        brow:      hslToHex(ih, isat, clamp(ilit - 14, 14, 30)),
+        horn:      hslToHex(ih, Math.max(12, isat - 4), clamp(ilit - 14, 14, 32)),
+        hoof:      hslToHex(ih, isat, 15),
+        eye:       '#121418'
+      };
+    }
+    // REALISTIC NATURALISTIC LAND ANIMAL COAT FAMILIES (Zero neon pink/purple/lime!)
+    var landPresets = [
+      { h: 216, s: 24, l: 39, ch: 20,  cs: 40, cl: 40, sh: 214, ss: 14, sl: 60 }, // Dusty Slate-Blue & Chestnut (Okapi/Strider)
+      { h: 34,  s: 34, l: 46, ch: 24,  cs: 38, cl: 32, sh: 38,  ss: 28, sl: 68 }, // Savanna Tawny & Sand (Lion/Gazelle)
+      { h: 22,  s: 38, l: 34, ch: 18,  cs: 40, cl: 24, sh: 32,  ss: 32, sl: 64 }, // Rich Chestnut & Cream (Deer/Shrew)
+      { h: 28,  s: 26, l: 32, ch: 22,  cs: 28, cl: 22, sh: 34,  ss: 20, sl: 56 }, // Deep Umber & Warm Taupe (Bison/Bear)
+      { h: 210, s: 10, l: 44, ch: 205, cs: 10, cl: 34, sh: 210, ss: 8,  sl: 64 }, // Ash-Grey & Pale Frost (Rhino/Elephant/Wolf)
+      { h: 76,  s: 22, l: 36, ch: 44,  cs: 26, cl: 32, sh: 64,  ss: 20, sl: 56 }, // Mossy Olive & Khaki (Reptile/Woodland)
+      { h: 16,  s: 36, l: 40, ch: 14,  cs: 36, cl: 28, sh: 28,  ss: 28, sl: 66 }, // Terracotta Clay & Sand (Bongo/Kangaroo)
+      { h: 40,  s: 24, l: 62, ch: 28,  cs: 28, cl: 36, sh: 42,  ss: 18, sl: 76 }, // Desert Cream-Sand & Umber (Oryx/Camel)
+      { h: 26,  s: 16, l: 26, ch: 24,  cs: 18, cl: 20, sh: 32,  ss: 12, sl: 52 }, // Charcoal-Umber & Silver (Tapir/Boar)
+      { h: 154, s: 18, l: 35, ch: 36,  cs: 26, cl: 36, sh: 148, ss: 14, sl: 56 }  // Muted Sage-Slate & Ochre (Steppe Fauna)
+    ];
+    var lp = landPresets[Math.floor(r() * landPresets.length)];
+    var lh = lp.h + (r() - 0.5) * 12;
+    var lsat = clamp(lp.s + (r() - 0.5) * 8, 6, 42);
+    var llit = clamp(lp.l + (r() - 0.5) * 8, 22, 66);
+    var ch2 = lp.ch + (r() - 0.5) * 10;
+    var csat = clamp(lp.cs + (r() - 0.5) * 8, 8, 44);
+    var clit = clamp(lp.cl + (r() - 0.5) * 6, 18, 48);
+
+    return {
+      primary:   hslToHex(lh, lsat, llit),
+      secondary: hslToHex(lp.sh + (r() - 0.5) * 10, clamp(lp.ss + (r() - 0.5) * 6, 6, 34), clamp(lp.sl + (r() - 0.5) * 6, 48, 78)),
+      chest:     hslToHex(lp.sh + (r() - 0.5) * 10, clamp(lp.ss + 2, 8, 34), clamp(lp.sl + 4, 52, 80)),
+      stripe:    hslToHex(lh, clamp(lsat + 6, 10, 44), clamp(llit - 16, 12, 28)),
+      crown:     hslToHex(ch2, csat, clit),
+      brow:      hslToHex(ch2, clamp(csat - 4, 8, 38), clamp(clit - 6, 14, 38)),
+      horn:      hslToHex(38 + r() * 12, 18 + r() * 18, 76 + r() * 12),
+      hoof:      hslToHex(24 + r() * 10, 18 + r() * 14, 15 + r() * 8),
+      eye:       '#121620'
+    };
+  }
+
+  function seededRandom(seed) {
+    var s = (seed >>> 0) || 1337;
+    return function () {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  // ==========================================================================
+  // 2. TRUE 3D LOW-POLY MESH BUILDER
+  // ==========================================================================
+  function createMesh(name) {
+    return {
+      name: name || 'part',
+      vertices: [],   // [[x,y,z], ...]
+      faces: [],      // [{ a, b, c, color, zone, isSeam, unlit, spec, bone }, ...]
+      seamRings: {},  // { ringName: { indices: [...], center: [x,y,z], normal: [x,y,z], color: '#...', bone: '...' } }
+      sockets: {}     // { socketName: { pos: [x,y,z], dir: [x,y,z], up: [x,y,z], radius: r, color: '#...', bone: '...' } }
+    };
+  }
+
+  function addVertex(mesh, p) {
+    var idx = mesh.vertices.length;
+    mesh.vertices.push([p[0], p[1], p[2]]);
+    return idx;
+  }
+
+  function addTri(mesh, a, b, c, color, opts) {
+    var o = opts || {};
+    mesh.faces.push({
+      a: a, b: b, c: c,
+      color: color || '#546885',
+      zone: o.zone || 'primary',
+      isSeam: !!o.isSeam,
+      unlit: !!o.unlit,
+      spec: o.spec || 0,
+      bone: o.bone || 'body',
+      alpha: o.alpha !== undefined ? o.alpha : 1.0
+    });
+  }
+
+  function addQuad(mesh, a, b, c, d, color, opts) {
+    addTri(mesh, a, b, c, color, opts);
+    addTri(mesh, a, c, d, color, opts);
+  }
+
+  function computeRingCenter(mesh, indices) {
+    var cx = 0, cy = 0, cz = 0;
+    var n = indices.length || 1;
+    for (var i = 0; i < indices.length; i++) {
+      var p = mesh.vertices[indices[i]];
+      cx += p[0]; cy += p[1]; cz += p[2];
+    }
+    return [cx / n, cy / n, cz / n];
+  }
+
+  function computeRingNormal(mesh, indices, center) {
+    var nx = 0, ny = 0, nz = 0;
+    var c = center || computeRingCenter(mesh, indices);
+    var n = indices.length;
+    for (var i = 0; i < n; i++) {
+      var p0 = v3Sub(mesh.vertices[indices[i]], c);
+      var p1 = v3Sub(mesh.vertices[indices[(i + 1) % n]], c);
+      var cr = v3Cross(p0, p1);
+      nx += cr[0]; ny += cr[1]; nz += cr[2];
+    }
+    return v3Norm([nx, ny, nz]);
+  }
+
+  /**
+   * Builds a cross-section ring around `center` using orthogonal basis (right, up).
+   * profileFn(angle, cosA, sinA) optionally scales or deforms the ring shape.
+   */
+  function createCrossSectionRing(mesh, center, axisA, axisB, rx, ry, sides, profileFn) {
+    var indices = [];
+    for (var i = 0; i < sides; i++) {
+      var ang = (i / sides) * Math.PI * 2;
+      var ca = Math.cos(ang), sa = Math.sin(ang);
+      var u = ca * rx;
+      var v = sa * ry;
+      if (profileFn) {
+        var mod = profileFn(ang, ca, sa, u, v);
+        u = mod[0];
+        v = mod[1];
+      }
+      var pt = [
+        center[0] + axisA[0] * u + axisB[0] * v,
+        center[1] + axisA[1] * u + axisB[1] * v,
+        center[2] + axisA[2] * u + axisB[2] * v
+      ];
+      indices.push(addVertex(mesh, pt));
+    }
+    return indices;
+  }
+
+  /**
+   * Lofts a series of equal-length vertex index rings into a watertight mesh.
+   * colorFn(ringIdx, sideIdx, angle) returns hex color or { color, zone, spec }.
+   */
+  function loftRingIndices(mesh, rings, colorFn, opts) {
+    var o = opts || {};
+    var capStart = o.capStart !== undefined ? o.capStart : true;
+    var capEnd = o.capEnd !== undefined ? o.capEnd : true;
+    var flipWinding = !!o.flipWinding;
+    var bone = o.bone || 'body';
+
+    if (rings.length < 2) return;
+    var sides = rings[0].length;
+
+    for (var r = 0; r < rings.length - 1; r++) {
+      var r0 = rings[r];
+      var r1 = rings[r + 1];
+      for (var i = 0; i < sides; i++) {
+        var ni = (i + 1) % sides;
+        var ang = ((i + 0.5) / sides) * Math.PI * 2;
+        var colInfo = typeof colorFn === 'function' ? colorFn(r, i, ang, rings.length - 1) : colorFn;
+        var col = typeof colInfo === 'string' ? colInfo : (colInfo && colInfo.color ? colInfo.color : '#546885');
+        var fOpts = {
+          zone: (colInfo && colInfo.zone) || o.zone || 'primary',
+          spec: (colInfo && colInfo.spec) || o.spec || 0,
+          unlit: !!(colInfo && colInfo.unlit) || !!o.unlit,
+          isSeam: !!o.isSeam,
+          bone: (colInfo && colInfo.bone) || bone,
+          alpha: (colInfo && colInfo.alpha !== undefined) ? colInfo.alpha : (o.alpha !== undefined ? o.alpha : 1.0)
+        };
+        if (flipWinding) {
+          addQuad(mesh, r0[i], r1[i], r1[ni], r0[ni], col, fOpts);
+        } else {
+          addQuad(mesh, r0[i], r0[ni], r1[ni], r1[i], col, fOpts);
+        }
+      }
+    }
+
+    if (capStart) {
+      var first = rings[0];
+      var c0 = computeRingCenter(mesh, first);
+      var c0Idx = addVertex(mesh, c0);
+      for (var j = 0; j < sides; j++) {
+        var nj = (j + 1) % sides;
+        var colS = typeof colorFn === 'function' ? colorFn(0, j, ((j + 0.5) / sides) * Math.PI * 2, rings.length - 1) : colorFn;
+        var cs = typeof colS === 'string' ? colS : (colS && colS.color ? colS.color : '#546885');
+        var sOpts = { zone: (colS && colS.zone) || o.zone || 'primary', bone: (colS && colS.bone) || bone };
+        if (flipWinding) addTri(mesh, c0Idx, first[j], first[nj], cs, sOpts);
+        else addTri(mesh, c0Idx, first[nj], first[j], cs, sOpts);
+      }
+    }
+
+    if (capEnd) {
+      var last = rings[rings.length - 1];
+      var c1 = computeRingCenter(mesh, last);
+      var c1Idx = addVertex(mesh, c1);
+      for (var k = 0; k < sides; k++) {
+        var nk = (k + 1) % sides;
+        var colE = typeof colorFn === 'function' ? colorFn(rings.length - 2, k, ((k + 0.5) / sides) * Math.PI * 2, rings.length - 1) : colorFn;
+        var ce = typeof colE === 'string' ? colE : (colE && colE.color ? colE.color : '#546885');
+        var eOpts = { zone: (colE && colE.zone) || o.zone || 'primary', bone: (colE && colE.bone) || bone };
+        if (flipWinding) addTri(mesh, c1Idx, last[nk], last[k], ce, eOpts);
+        else addTri(mesh, c1Idx, last[k], last[nk], ce, eOpts);
+      }
+    }
+  }
+
+  /**
+   * Builds a smooth parallel-transport swept tube along 3D stations:
+   * stations = [{ pos:[x,y,z], rx:r1, ry:r2, color?, profileFn?, bone? }, ...]
+   * Ensures consistent outward normals regardless of path direction!
+   */
+  function buildSweptTube(mesh, stations, sides, colorFn, opts) {
+    var o = opts || {};
+    var rings = [];
+    var n = stations.length;
+    if (n < 2) return rings;
+
+    // Initial parallel-transport frame
+    var t0 = v3Norm(v3Sub(stations[1].pos, stations[0].pos));
+    var refUp = Math.abs(v3Dot(t0, [0, 1, 0])) > 0.92 ? [1, 0, 0] : [0, 1, 0];
+    var axisA = v3Norm(v3Cross(refUp, t0));
+    var axisB = v3Norm(v3Cross(t0, axisA));
+
+    // Check outward winding: cross(axisA, axisB) points along t0!
+    // In createCrossSectionRing, moving around ang 0 -> pi/2 goes axisA -> axisB.
+    // On quad (r0[i], r0[ni], r1[ni], r1[i]):
+    // edge1 = r0[ni]-r0[i] (tangent around ring), edge2 = r1[i]-r0[i] (+t0).
+    // cross(tangent_ccw, +t0) points OUTWARD! So flipWinding = false gives outward normals.
+    for (var s = 0; s < n; s++) {
+      var st = stations[s];
+      var tang;
+      if (s === 0) tang = v3Norm(v3Sub(stations[1].pos, stations[0].pos));
+      else if (s === n - 1) tang = v3Norm(v3Sub(stations[n - 1].pos, stations[n - 2].pos));
+      else tang = v3Norm(v3Sub(stations[s + 1].pos, stations[s - 1].pos));
+
+      // Parallel transport axisA perpendicular to new tangent
+      var proj = v3Dot(axisA, tang);
+      axisA = v3Sub(axisA, v3Scale(tang, proj));
+      if (v3Len(axisA) < 1e-5) {
+        var alt = Math.abs(v3Dot(tang, [0, 0, 1])) > 0.9 ? [1, 0, 0] : [0, 0, 1];
+        axisA = v3Norm(v3Cross(alt, tang));
+      } else {
+        axisA = v3Norm(axisA);
+      }
+      axisB = v3Norm(v3Cross(tang, axisA));
+
+      // Optional forced alignment toward world -Z / +Y for anatomical uprightness:
+      // axisA = -Z (left), axisB = cross(tang, axisA) = +Y (dorsal UP, sinA = +1), right-handed with +tang!
+      if (o.alignSideZ) {
+        var zProj = v3Sub([0, 0, -1], v3Scale(tang, v3Dot([0, 0, -1], tang)));
+        if (v3Len(zProj) > 0.2) {
+          axisA = v3Norm(zProj);
+          axisB = v3Norm(v3Cross(tang, axisA));
+        }
+      }
+
+      var rx = st.rx !== undefined ? st.rx : (st.r || 0.1);
+      var ry = st.ry !== undefined ? st.ry : rx;
+      var ring = createCrossSectionRing(mesh, st.pos, axisA, axisB, rx, ry, sides, st.profileFn || o.profileFn);
+      rings.push(ring);
+    }
+
+    loftRingIndices(mesh, rings, colorFn, o);
+    return rings;
+  }
+
+  /**
+   * Builds a faceted cone/spike from base center along `dir` with length and base radii.
+   */
+  function buildFacetedSpike(mesh, basePos, dir, length, baseRx, baseRz, sides, color, opts) {
+    var o = opts || {};
+    var d = v3Norm(dir);
+    var ref = Math.abs(v3Dot(d, [0, 1, 0])) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+    var axA = v3Norm(v3Cross(ref, d));
+    var axB = v3Norm(v3Cross(d, axA));
+    var segs = o.segments || 3;
+    var curveDir = o.curveDir || [0, 0, 0];
+    var curveAmt = o.curveAmt || 0;
+    var rings = [];
+
+    for (var i = 0; i <= segs; i++) {
+      var t = i / segs;
+      var taper = Math.pow(1 - t, o.taperPow || 0.85);
+      var r1 = Math.max(0.003, baseRx * taper);
+      var r2 = Math.max(0.003, baseRz * taper);
+      var cOff = v3Scale(curveDir, curveAmt * t * t);
+      var pos = v3Add(v3Add(basePos, v3Scale(d, length * t)), cOff);
+      rings.push(createCrossSectionRing(mesh, pos, axA, axB, r1, r2, sides, o.profileFn));
+    }
+
+    loftRingIndices(mesh, rings, function (segIdx) {
+      if (typeof color === 'function') return color(segIdx, segs);
+      if (o.tipColor) return lerpHex(color, o.tipColor, segIdx / Math.max(1, segs - 1));
+      return color;
+    }, {
+      capStart: o.capStart !== undefined ? o.capStart : false,
+      capEnd: true,
+      zone: o.zone || 'horn',
+      spec: o.spec || 0,
+      bone: o.bone || 'body'
+    });
+    return rings;
+  }
+
+  /**
+   * Builds a low-poly icosphere / faceted ellipsoid at center.
+   */
+  function buildFacetedEllipsoid(mesh, center, rx, ry, rz, latSegs, lonSegs, colorFn, opts) {
+    var o = opts || {};
+    var rings = [];
+    var lats = Math.max(3, latSegs || 4);
+    var lons = Math.max(5, lonSegs || 7);
+
+    for (var i = 1; i < lats; i++) {
+      var phi = (i / lats) * Math.PI; // 0 (top) to PI (bottom)
+      var sinP = Math.sin(phi);
+      var cosP = Math.cos(phi);
+      var ring = [];
+      for (var j = 0; j < lons; j++) {
+        var theta = (j / lons) * Math.PI * 2;
+        var pt = [
+          center[0] + Math.cos(theta) * sinP * rx,
+          center[1] + cosP * ry,
+          center[2] + Math.sin(theta) * sinP * rz
+        ];
+        ring.push(addVertex(mesh, pt));
+      }
+      rings.push(ring);
+    }
+
+    var topIdx = addVertex(mesh, [center[0], center[1] + ry, center[2]]);
+    var botIdx = addVertex(mesh, [center[0], center[1] - ry, center[2]]);
+
+    // Top cap
+    for (var j0 = 0; j0 < lons; j0++) {
+      var nj0 = (j0 + 1) % lons;
+      var colT = typeof colorFn === 'function' ? colorFn(0, j0, (j0 / lons) * Math.PI * 2) : colorFn;
+      addTri(mesh, topIdx, rings[0][nj0], rings[0][j0], colT, o);
+    }
+    // Middle bands
+    for (var r = 0; r < rings.length - 1; r++) {
+      for (var j1 = 0; j1 < lons; j1++) {
+        var nj1 = (j1 + 1) % lons;
+        var colM = typeof colorFn === 'function' ? colorFn(r + 1, j1, (j1 / lons) * Math.PI * 2) : colorFn;
+        addQuad(mesh, rings[r][j1], rings[r][nj1], rings[r + 1][nj1], rings[r + 1][j1], colM, o);
+      }
+    }
+    // Bottom cap
+    var lastR = rings[rings.length - 1];
+    for (var j2 = 0; j2 < lons; j2++) {
+      var nj2 = (j2 + 1) % lons;
+      var colB = typeof colorFn === 'function' ? colorFn(lats - 1, j2, (j2 / lons) * Math.PI * 2) : colorFn;
+      addTri(mesh, botIdx, lastR[j2], lastR[nj2], colB, o);
+    }
+    return rings;
+  }
+
+  /**
+   * Transforms all vertices, seamRings, and sockets of a mesh in-place.
+   */
+  function transformMesh(mesh, offset, rot, scale, mirrorZ) {
+    var off = offset || [0, 0, 0];
+    var r = rot || [0, 0, 0];
+    var sc = typeof scale === 'number' ? [scale, scale, scale] : (scale || [1, 1, 1]);
+    var mz = mirrorZ ? -1 : 1;
+
+    function xformPoint(p) {
+      var sp = [p[0] * sc[0], p[1] * sc[1], p[2] * sc[2]];
+      var rp = rotateEulerXYZ(sp, r[0], r[1], r[2]);
+      return [rp[0] + off[0], rp[1] + off[1], (rp[2] + off[2]) * mz];
+    }
+
+    function xformDir(d) {
+      var rp = rotateEulerXYZ(d, r[0], r[1], r[2]);
+      return v3Norm([rp[0], rp[1], rp[2] * mz]);
+    }
+
+    for (var i = 0; i < mesh.vertices.length; i++) {
+      mesh.vertices[i] = xformPoint(mesh.vertices[i]);
+    }
+
+    // Mirror across Z reverses handedness -> flip face winding to preserve outward normals!
+    if (mirrorZ) {
+      for (var f = 0; f < mesh.faces.length; f++) {
+        var tmp = mesh.faces[f].b;
+        mesh.faces[f].b = mesh.faces[f].c;
+        mesh.faces[f].c = tmp;
+      }
+    }
+
+    var rk = Object.keys(mesh.seamRings);
+    for (var ri = 0; ri < rk.length; ri++) {
+      var ring = mesh.seamRings[rk[ri]];
+      ring.center = computeRingCenter(mesh, ring.indices);
+      ring.normal = xformDir(ring.normal || [0, 1, 0]);
+      if (mirrorZ) {
+        ring.indices = ring.indices.slice().reverse();
+      }
+    }
+
+    var sk = Object.keys(mesh.sockets);
+    for (var si = 0; si < sk.length; si++) {
+      var sock = mesh.sockets[sk[si]];
+      sock.pos = xformPoint(sock.pos);
+      sock.dir = xformDir(sock.dir || [1, 0, 0]);
+      if (sock.up) sock.up = xformDir(sock.up);
+      if (sock.radius) sock.radius *= (sc[0] + sc[1] + sc[2]) / 3;
+    }
+    return mesh;
+  }
+
+  /**
+   * Clones a mesh deeply.
+   */
+  function cloneMesh(src) {
+    var m = createMesh(src.name);
+    for (var i = 0; i < src.vertices.length; i++) m.vertices.push(v3Clone(src.vertices[i]));
+    for (var f = 0; f < src.faces.length; f++) {
+      var fc = src.faces[f];
+      m.faces.push({
+        a: fc.a, b: fc.b, c: fc.c,
+        color: fc.color, zone: fc.zone, isSeam: fc.isSeam,
+        unlit: fc.unlit, spec: fc.spec, bone: fc.bone,
+        alpha: fc.alpha !== undefined ? fc.alpha : 1.0
+      });
+    }
+    var rk = Object.keys(src.seamRings);
+    for (var r = 0; r < rk.length; r++) {
+      var sr = src.seamRings[rk[r]];
+      m.seamRings[rk[r]] = {
+        indices: sr.indices.slice(),
+        center: v3Clone(sr.center),
+        normal: v3Clone(sr.normal),
+        color: sr.color,
+        bone: sr.bone
+      };
+    }
+    var sk = Object.keys(src.sockets);
+    for (var s = 0; s < sk.length; s++) {
+      var so = src.sockets[sk[s]];
+      m.sockets[sk[s]] = {
+        pos: v3Clone(so.pos),
+        dir: v3Clone(so.dir),
+        up: so.up ? v3Clone(so.up) : [0, 1, 0],
+        radius: so.radius,
+        color: so.color,
+        bone: so.bone
+      };
+    }
+    return m;
+  }
+
+  /**
+   * Merges `src` mesh into `dst` mesh, remapping vertex indices.
+   */
+  function mergeMeshInto(dst, src, tagPrefix) {
+    var vOffset = dst.vertices.length;
+    for (var i = 0; i < src.vertices.length; i++) {
+      dst.vertices.push(v3Clone(src.vertices[i]));
+    }
+    for (var f = 0; f < src.faces.length; f++) {
+      var fc = src.faces[f];
+      dst.faces.push({
+        a: fc.a + vOffset,
+        b: fc.b + vOffset,
+        c: fc.c + vOffset,
+        color: fc.color,
+        zone: fc.zone,
+        isSeam: fc.isSeam,
+        unlit: fc.unlit,
+        spec: fc.spec,
+        bone: fc.bone,
+        alpha: fc.alpha !== undefined ? fc.alpha : 1.0
+      });
+    }
+    var pref = tagPrefix ? (tagPrefix + ':') : '';
+    var rk = Object.keys(src.seamRings);
+    for (var r = 0; r < rk.length; r++) {
+      var sr = src.seamRings[rk[r]];
+      dst.seamRings[pref + rk[r]] = {
+        indices: sr.indices.map(function (idx) { return idx + vOffset; }),
+        center: v3Clone(sr.center),
+        normal: v3Clone(sr.normal),
+        color: sr.color,
+        bone: sr.bone
+      };
+    }
+    return vOffset;
+  }
+
+  // ==========================================================================
+  // 3. GEOMETRIC 3D SEAM & GAP FILLER (`GapFiller`)
+  // ==========================================================================
+  /**
+   * Finds the closest point & normal on a target mesh's surface to a query point `q`.
+   * Checks triangle vertices + triangle centroids + closest point on each triangle.
+   */
+  function closestPointOnTriangle(p, a, b, c) {
+    var ab = v3Sub(b, a);
+    var ac = v3Sub(c, a);
+    var ap = v3Sub(p, a);
+
+    var d1 = v3Dot(ab, ap);
+    var d2 = v3Dot(ac, ap);
+    if (d1 <= 0 && d2 <= 0) return a;
+
+    var bp = v3Sub(p, b);
+    var d3 = v3Dot(ab, bp);
+    var d4 = v3Dot(ac, bp);
+    if (d3 >= 0 && d4 <= d3) return b;
+
+    var vc = d1 * d4 - d3 * d2;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+      var v = d1 / (d1 - d3);
+      return v3Add(a, v3Scale(ab, v));
+    }
+
+    var cp = v3Sub(p, c);
+    var d5 = v3Dot(ab, cp);
+    var d6 = v3Dot(ac, cp);
+    if (d6 >= 0 && d5 <= d6) return c;
+
+    var vb = d5 * d2 - d1 * d6;
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+      var w = d2 / (d2 - d6);
+      return v3Add(a, v3Scale(ac, w));
+    }
+
+    var va = d3 * d6 - d5 * d4;
+    if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) {
+      var w2 = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+      return v3Add(b, v3Scale(v3Sub(c, b), w2));
+    }
+
+    var denom = 1 / (va + vb + vc);
+    var vB = vb * denom;
+    var wC = vc * denom;
+    return v3Add(a, v3Add(v3Scale(ab, vB), v3Scale(ac, wC)));
+  }
+
+  function findClosestSurfaceHit(parentMesh, queryPt) {
+    var bestDistSq = Infinity;
+    var bestPt = queryPt;
+    var bestNorm = [0, 1, 0];
+    var bestColor = '#546885';
+    var verts = parentMesh.vertices;
+    var faces = parentMesh.faces;
+
+    for (var i = 0; i < faces.length; i++) {
+      var f = faces[i];
+      if (f.isSeam) continue;
+      var a = verts[f.a], b = verts[f.b], c = verts[f.c];
+      var cp = closestPointOnTriangle(queryPt, a, b, c);
+      var dx = queryPt[0] - cp[0];
+      var dy = queryPt[1] - cp[1];
+      var dz = queryPt[2] - cp[2];
+      var d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 < bestDistSq) {
+        bestDistSq = d2;
+        bestPt = cp;
+        bestNorm = v3Norm(v3Cross(v3Sub(b, a), v3Sub(c, a)));
+        bestColor = f.color;
+      }
+    }
+    return {
+      point: bestPt,
+      normal: bestNorm,
+      distance: Math.sqrt(bestDistSq),
+      color: bestColor
+    };
+  }
+
+  /**
+   * Aligns two rings of equal length so corresponding vertices have minimal
+   * total squared distance (and matching angular direction) — prevents twisted collars!
+   */
+  function alignRingPairs(mesh, ringA, ringB) {
+    var n = ringA.length;
+    if (n !== ringB.length || n === 0) return ringB;
+
+    function score(cand) {
+      var sum = 0;
+      for (var i = 0; i < n; i++) {
+        var d = v3Sub(mesh.vertices[ringA[i]], mesh.vertices[cand[i]]);
+        sum += v3Dot(d, d);
+      }
+      return sum;
+    }
+
+    var best = ringB;
+    var bestScore = Infinity;
+    var variants = [ringB, ringB.slice().reverse()];
+
+    for (var v = 0; v < variants.length; v++) {
+      var base = variants[v];
+      for (var shift = 0; shift < n; shift++) {
+        var rotated = new Array(n);
+        for (var i = 0; i < n; i++) rotated[i] = base[(i + shift) % n];
+        var sc = score(rotated);
+        if (sc < bestScore) {
+          bestScore = sc;
+          best = rotated;
+        }
+      }
+    }
+    return best;
+  }
+
+  /**
+   * GapFiller — eliminates floating seams, pinholes, and harsh cylindrical cuts
+   * between any parent and child modular parts in a Spore creature.
+   */
+  var GapFiller = {
+    /**
+     * Bridges a child part's `root` seamRing flush into a parent part's hull.
+     * Supports:
+     *  - `flare`: expands the host ring into a smooth organic deltoid/haunch/collar skirt
+     *  - `embedDepth`: tucks host ring slightly inside the parent surface so zero pinholes occur
+     *  - `subdivisions`: intermediate loft rings for smooth curved low-poly fillet transition
+     *  - `colorBlend`: blends parent coat color smoothly into child root color
+     */
+    bridgePartToParent: function (targetMesh, childPart, parentPart, opts) {
+      var o = opts || {};
+      var rootRing = childPart.mesh.seamRings && childPart.mesh.seamRings.root;
+      if (!rootRing || !rootRing.indices || rootRing.indices.length < 3) {
+        return { filled: false, trianglesAdded: 0, maxGapBefore: 0, maxGapAfter: 0 };
+      }
+
+      var flare = o.flare !== undefined ? o.flare : (childPart.seamFlare !== undefined ? childPart.seamFlare : 1.24);
+      var embedDepth = o.embedDepth !== undefined ? o.embedDepth : 0.032;
+      var subdivisions = Math.max(1, o.subdivisions !== undefined ? o.subdivisions : 2);
+      var muscleBulge = o.muscleBulge !== undefined ? o.muscleBulge : 0.025;
+
+      var childIndices = rootRing.indices;
+      var n = childIndices.length;
+      var childPts = [];
+      for (var i = 0; i < n; i++) {
+        childPts.push(v3Clone(childPart.mesh.vertices[childIndices[i]]));
+      }
+
+      var rootCenter = computeRingCenter(childPart.mesh, childIndices);
+      var centerHit = findClosestSurfaceHit(parentPart.mesh, rootCenter);
+      var maxGapBefore = 0;
+
+      // Project each child boundary vertex onto parent surface with organic anatomical flare
+      var hostPts = [];
+      var hostColors = [];
+      for (var j = 0; j < n; j++) {
+        var cp = childPts[j];
+        var radial = v3Sub(cp, rootCenter);
+        var flaredQuery = v3Add(rootCenter, v3Scale(radial, flare));
+        var hit = findClosestSurfaceHit(parentPart.mesh, flaredQuery);
+        var rawHit = findClosestSurfaceHit(parentPart.mesh, cp);
+        if (rawHit.distance > maxGapBefore) maxGapBefore = rawHit.distance;
+
+        // Tuck slightly inside parent surface along inward normal so zero crack can ever open
+        var embeddedPt = v3Sub(hit.point, v3Scale(hit.normal, embedDepth));
+        hostPts.push(embeddedPt);
+        hostColors.push(hit.color || parentPart.primaryColor || '#546885');
+      }
+
+      // Create lofted collar rings in targetMesh: hostRing -> midRing(s) -> childRing
+      var collarRings = [];
+      var ringColors = [];
+      var childColor = rootRing.color || childPart.primaryColor || '#546885';
+      var hostCenter = [0, 0, 0];
+      for (var hc = 0; hc < n; hc++) hostCenter = v3Add(hostCenter, hostPts[hc]);
+      hostCenter = v3Scale(hostCenter, 1 / n);
+
+      for (var s = 0; s <= subdivisions; s++) {
+        var t = s / subdivisions;
+        // Smoothstep S-curve for organic fillet profile
+        var smoothT = t * t * (3 - 2 * t);
+        var bulge = Math.sin(t * Math.PI) * muscleBulge;
+        var ringIdxArr = [];
+        for (var k = 0; k < n; k++) {
+          var pBase = v3Lerp(hostPts[k], childPts[k], smoothT);
+          if (bulge > 0) {
+            var ringMidCenter = v3Lerp(hostCenter, rootCenter, smoothT);
+            var outDir = v3Norm(v3Sub(pBase, ringMidCenter));
+            pBase = v3Add(pBase, v3Scale(outDir, bulge));
+          }
+          ringIdxArr.push(addVertex(targetMesh, pBase));
+        }
+        collarRings.push(ringIdxArr);
+        ringColors.push(t);
+      }
+
+      // Verify outward normal orientation on collar faces relative to collar axis
+      var axisDir = v3Norm(v3Sub(rootCenter, hostCenter));
+      var r0c = computeRingCenter(targetMesh, collarRings[0]);
+      var vA = v3Sub(targetMesh.vertices[collarRings[0][0]], r0c);
+      var vB = v3Sub(targetMesh.vertices[collarRings[0][1]], r0c);
+      var ringCurl = v3Dot(v3Cross(vA, vB), axisDir);
+      var flip = ringCurl < 0;
+
+      // Ensure each consecutive ring pair is twist-free
+      for (var ar = 1; ar < collarRings.length; ar++) {
+        collarRings[ar] = alignRingPairs(targetMesh, collarRings[ar - 1], collarRings[ar]);
+      }
+
+      var beforeFaces = targetMesh.faces.length;
+      var boneTag = childPart.seamBone || rootRing.bone || 'body';
+
+      loftRingIndices(targetMesh, collarRings, function (segIdx, sideIdx) {
+        var blendT = (segIdx + 0.5) / subdivisions;
+        var baseHostCol = o.overrideColor || hostColors[sideIdx] || centerHit.color;
+        return {
+          color: lerpHex(baseHostCol, childColor, blendT * 0.82),
+          zone: 'seam_bridge',
+          bone: boneTag
+        };
+      }, {
+        capStart: false,
+        capEnd: false,
+        flipWinding: flip,
+        isSeam: true,
+        bone: boneTag
+      });
+
+      return {
+        filled: true,
+        childName: childPart.label || childPart.partId,
+        parentName: parentPart.label || parentPart.partId,
+        trianglesAdded: targetMesh.faces.length - beforeFaces,
+        maxGapBefore: Number(maxGapBefore.toFixed(4)),
+        maxGapAfter: 0
+      };
+    },
+
+    /**
+     * Runs gap-filling across an entire assembled list of creature parts.
+     */
+    fillAllGaps: function (combinedMesh, assembledParts, opts) {
+      var partByKey = {};
+      for (var i = 0; i < assembledParts.length; i++) {
+        partByKey[assembledParts[i].instanceKey] = assembledParts[i];
+      }
+
+      var report = {
+        seamsFilled: 0,
+        bridgeTriangles: 0,
+        maxGapBefore: 0,
+        maxGapAfter: 0,
+        details: []
+      };
+
+      for (var j = 0; j < assembledParts.length; j++) {
+        var child = assembledParts[j];
+        if (!child.parentKey || child.noGapFill) continue;
+        var parent = partByKey[child.parentKey];
+        if (!parent) continue;
+
+        var res = this.bridgePartToParent(combinedMesh, child, parent, {
+          flare: child.seamFlare,
+          embedDepth: child.seamEmbed !== undefined ? child.seamEmbed : (opts && opts.embedDepth),
+          subdivisions: child.seamSubdivisions !== undefined ? child.seamSubdivisions : (opts && opts.subdivisions),
+          muscleBulge: child.seamBulge !== undefined ? child.seamBulge : (opts && opts.muscleBulge),
+          overrideColor: child.seamColor
+        });
+
+        if (res.filled) {
+          report.seamsFilled++;
+          report.bridgeTriangles += res.trianglesAdded;
+          if (res.maxGapBefore > report.maxGapBefore) report.maxGapBefore = res.maxGapBefore;
+          report.details.push(res);
+        }
+      }
+      return report;
+    }
+  };
+
+  // ==========================================================================
+  // 4. PARAMETRIC 10,800-PART SPORE CATALOG (`PartCatalog`)
+  // ==========================================================================
+  // Combinatorial axes per category — every single axis alters real 3D geometry!
+  var CATALOG_SPEC = {
+    body: {
+      prefix: 'body',
+      axes: {
+        archetype: [
+          { key: 'ungulate_sloping', label: 'Sloping Ungulate', len: 1.18, chestH: 0.42, chestW: 0.25, rumpH: 0.30, rumpW: 0.22, slopeY: 0.20, neckLen: 0.92, neckAng: 0.98, sides: 8 },
+          { key: 'giraffe_tall',     label: 'Towering Giraffid', len: 1.12, chestH: 0.44, chestW: 0.24, rumpH: 0.28, rumpW: 0.21, slopeY: 0.26, neckLen: 1.42, neckAng: 1.12, sides: 8 },
+          { key: 'antelope_sleek',   label: 'Savanna Antelope',  len: 1.10, chestH: 0.34, chestW: 0.20, rumpH: 0.29, rumpW: 0.19, slopeY: 0.08, neckLen: 0.68, neckAng: 0.88, sides: 8 },
+          { key: 'sauropod_barrel',  label: 'Sauropod Barrel',   len: 1.50, chestH: 0.56, chestW: 0.40, rumpH: 0.48, rumpW: 0.36, slopeY: 0.10, neckLen: 1.35, neckAng: 0.72, sides: 8 },
+          { key: 'theropod_balanced',label: 'Theropod Hunter',   len: 1.24, chestH: 0.36, chestW: 0.24, rumpH: 0.38, rumpW: 0.26, slopeY: -0.04, neckLen: 0.48, neckAng: 0.58, sides: 8 },
+          { key: 'feline_lithe',     label: 'Lithe Feline',      len: 1.28, chestH: 0.30, chestW: 0.21, rumpH: 0.27, rumpW: 0.20, slopeY: 0.03, neckLen: 0.34, neckAng: 0.45, sides: 8 },
+          { key: 'ursine_heavy',     label: 'Heavy Ursine',      len: 1.30, chestH: 0.48, chestW: 0.36, rumpH: 0.44, rumpW: 0.34, slopeY: 0.06, neckLen: 0.30, neckAng: 0.32, sides: 8 },
+          { key: 'canine_deepchest', label: 'Deep-Chest Canine', len: 1.16, chestH: 0.34, chestW: 0.21, rumpH: 0.25, rumpW: 0.18, slopeY: 0.06, neckLen: 0.40, neckAng: 0.65, sides: 8 },
+          { key: 'primate_broad',    label: 'Broad Primate',     len: 0.96, chestH: 0.44, chestW: 0.34, rumpH: 0.30, rumpW: 0.26, slopeY: 0.28, neckLen: 0.22, neckAng: 0.85, sides: 8 },
+          { key: 'avian_keeled',     label: 'Keeled Avian',      len: 0.92, chestH: 0.36, chestW: 0.24, rumpH: 0.22, rumpW: 0.18, slopeY: 0.10, neckLen: 0.44, neckAng: 0.92, sides: 7 },
+          { key: 'serpentine_long',  label: 'Serpentine Coil',   len: 1.95, chestH: 0.19, chestW: 0.19, rumpH: 0.15, rumpW: 0.15, slopeY: 0.00, neckLen: 0.45, neckAng: 0.25, sides: 7 },
+          { key: 'amphibian_squat',  label: 'Squat Amphibian',   len: 0.94, chestH: 0.30, chestW: 0.36, rumpH: 0.26, rumpW: 0.30, slopeY: 0.08, neckLen: 0.15, neckAng: 0.20, sides: 8 },
+          { key: 'cetacean_torpedo', label: 'Torpedo Leviathan', len: 1.72, chestH: 0.42, chestW: 0.34, rumpH: 0.24, rumpW: 0.20, slopeY: 0.00, neckLen: 0.20, neckAng: 0.05, sides: 8 },
+          { key: 'insectoid_thorax', label: 'Segmented Thorax',  len: 1.22, chestH: 0.28, chestW: 0.26, rumpH: 0.34, rumpW: 0.30, slopeY: -0.02, neckLen: 0.24, neckAng: 0.35, sides: 6 },
+          { key: 'arachnid_bulge',   label: 'Arachnid Abdomen',  len: 1.14, chestH: 0.22, chestW: 0.24, rumpH: 0.42, rumpW: 0.38, slopeY: -0.06, neckLen: 0.14, neckAng: 0.15, sides: 8 },
+          { key: 'chalicothere_hump',label: 'Chalicothere Hump', len: 1.20, chestH: 0.48, chestW: 0.30, rumpH: 0.28, rumpW: 0.24, slopeY: 0.26, neckLen: 0.72, neckAng: 0.90, sides: 8 },
+          { key: 'fish_torpedo',     label: 'Basic Torpedo Fish',len: 1.48, chestH: 0.28, chestW: 0.14, rumpH: 0.14, rumpW: 0.07, slopeY: 0.00, neckLen: 0.00, neckAng: 0.00, sides: 8, isFish: true, fishTier: 1 },
+          { key: 'fish_streamlined', label: 'Streamlined Fish',  len: 1.58, chestH: 0.30, chestW: 0.15, rumpH: 0.15, rumpW: 0.07, slopeY: 0.01, neckLen: 0.00, neckAng: 0.00, sides: 8, isFish: true, fishTier: 2 },
+          { key: 'fish_sail',        label: 'Sail-Crest Fish',   len: 1.66, chestH: 0.34, chestW: 0.17, rumpH: 0.14, rumpW: 0.07, slopeY: 0.02, neckLen: 0.00, neckAng: 0.00, sides: 8, isFish: true, hasSail: true, fishTier: 3 },
+          { key: 'fish_deep_reef',   label: 'Deep Reef Fish',    len: 1.38, chestH: 0.44, chestW: 0.15, rumpH: 0.20, rumpW: 0.08, slopeY: 0.03, neckLen: 0.00, neckAng: 0.00, sides: 8, isFish: true, hasSail: true, fishTier: 3 },
+          { key: 'fish_shark_hunter',label: 'Apex Hunter Fish',  len: 1.82, chestH: 0.32, chestW: 0.19, rumpH: 0.14, rumpW: 0.08, slopeY: 0.00, neckLen: 0.00, neckAng: 0.00, sides: 8, isFish: true, isApex: true, fishTier: 4 },
+          { key: 'fish_armored_dunk',label: 'Armored Placoderm', len: 1.74, chestH: 0.38, chestW: 0.22, rumpH: 0.16, rumpW: 0.09, slopeY: 0.01, neckLen: 0.00, neckAng: 0.00, sides: 8, isFish: true, isApex: true, fishTier: 4 },
+          { key: 'cell_single',      label: 'Single Cell',       len: 0.78, chestH: 0.38, chestW: 0.38, rumpH: 0.36, rumpW: 0.36, slopeY: 0.00, neckLen: 0.00, neckAng: 0.00, sides: 8, isCell: true },
+          { key: 'cell_colonial',    label: 'Pre-Animal Blob',   len: 1.12, chestH: 0.34, chestW: 0.36, rumpH: 0.30, rumpW: 0.32, slopeY: 0.00, neckLen: 0.00, neckAng: 0.00, sides: 8, isCell: true, isColony: true }
+        ],
+        posture: [
+          { key: 'sloping_withers', label: 'High Withers',   arch: 0.06, slopeMul: 1.25, neckTilt: 0.06 },
+          { key: 'level_stride',    label: 'Level Stride',   arch: 0.02, slopeMul: 0.85, neckTilt: 0.00 },
+          { key: 'arched_prowl',    label: 'Arched Prowl',   arch: 0.14, slopeMul: 0.95, neckTilt: -0.10 },
+          { key: 'swayback_graze',  label: 'Swayback',       arch: -0.07, slopeMul: 1.05, neckTilt: -0.15 },
+          { key: 'upright_stature', label: 'Upright Stance', arch: 0.04, slopeMul: 1.55, neckTilt: 0.22 }
+        ],
+        crossSection: [
+          { key: 'compressed_ungulate', label: 'Compressed', wMul: 0.84, hMul: 1.08, keel: 0.10, flatTop: 0.06 },
+          { key: 'rounded_barrel',      label: 'Barrel',     wMul: 1.10, hMul: 1.04, keel: 0.00, flatTop: 0.00 },
+          { key: 'triangular_keeled',   label: 'Keeled',     wMul: 0.92, hMul: 1.12, keel: 0.22, flatTop: 0.02 },
+          { key: 'wide_armored',        label: 'Wide Armored',wMul: 1.24, hMul: 0.90, keel: -0.05, flatTop: 0.16 },
+          { key: 'hex_faceted',         label: 'Faceted Hex',wMul: 0.96, hMul: 1.00, keel: 0.06, flatTop: 0.10 }
+        ],
+        finish: [
+          { key: 'saddle_patch',  label: 'Saddle Patch',  hasSaddle: true,  ridge: 0.02, scutes: false },
+          { key: 'smooth_coat',   label: 'Smooth Coat',   hasSaddle: false, ridge: 0.00, scutes: false },
+          { key: 'dorsal_ridge',  label: 'Dorsal Ridge',  hasSaddle: false, ridge: 0.09, scutes: false },
+          { key: 'plated_scutes', label: 'Plated Scutes', hasSaddle: true,  ridge: 0.07, scutes: true  },
+          { key: 'ribbed_flank',  label: 'Ribbed Flank',  hasSaddle: false, ridge: 0.04, scutes: true  }
+        ]
+      }
+    },
+
+    head: {
+      prefix: 'head',
+      axes: {
+        archetype: [
+          { key: 'ungulate_angular', label: 'Angular Ungulate', len: 0.54, h: 0.20, w: 0.13, snoutTaper: 0.52, noseDrop: -0.08, crownLift: 0.06 },
+          { key: 'equine_long',      label: 'Long Equine',      len: 0.62, h: 0.20, w: 0.12, snoutTaper: 0.48, noseDrop: -0.10, crownLift: 0.04 },
+          { key: 'cervid_tapered',   label: 'Slender Cervid',   len: 0.48, h: 0.17, w: 0.11, snoutTaper: 0.36, noseDrop: -0.05, crownLift: 0.05 },
+          { key: 'bovine_broad',     label: 'Broad Bovine',     len: 0.50, h: 0.24, w: 0.18, snoutTaper: 0.72, noseDrop: -0.09, crownLift: 0.08 },
+          { key: 'feline_short',     label: 'Feline Cranium',   len: 0.36, h: 0.21, w: 0.17, snoutTaper: 0.62, noseDrop: -0.03, crownLift: 0.04 },
+          { key: 'canine_snout',     label: 'Canine Snout',     len: 0.50, h: 0.19, w: 0.14, snoutTaper: 0.40, noseDrop: -0.02, crownLift: 0.05 },
+          { key: 'theropod_boxy',    label: 'Theropod Skull',   len: 0.64, h: 0.28, w: 0.18, snoutTaper: 0.68, noseDrop: 0.00,  crownLift: 0.07 },
+          { key: 'raptor_sleek',     label: 'Raptor Wedge',     len: 0.52, h: 0.18, w: 0.12, snoutTaper: 0.34, noseDrop: -0.01, crownLift: 0.03 },
+          { key: 'avian_beaked',     label: 'Avian Beak',       len: 0.46, h: 0.17, w: 0.13, snoutTaper: 0.16, noseDrop: -0.07, crownLift: 0.06 },
+          { key: 'hadrosaur_crest',  label: 'Duckbill Crest',   len: 0.58, h: 0.22, w: 0.15, snoutTaper: 0.60, noseDrop: -0.06, crownLift: 0.13 },
+          { key: 'rhino_heavy',      label: 'Heavy Rhino',      len: 0.60, h: 0.26, w: 0.19, snoutTaper: 0.76, noseDrop: -0.04, crownLift: 0.06 },
+          { key: 'camelid_slender',  label: 'Camelid Browser',  len: 0.52, h: 0.18, w: 0.12, snoutTaper: 0.45, noseDrop: -0.06, crownLift: 0.04 },
+          { key: 'primate_domed',    label: 'Domed Primate',    len: 0.34, h: 0.24, w: 0.19, snoutTaper: 0.74, noseDrop: -0.02, crownLift: 0.09 },
+          { key: 'serpent_wedge',    label: 'Viper Wedge',      len: 0.48, h: 0.14, w: 0.17, snoutTaper: 0.35, noseDrop: 0.00,  crownLift: 0.02 },
+          { key: 'shark_pointed',    label: 'Shark Torpedo',    len: 0.58, h: 0.20, w: 0.18, snoutTaper: 0.20, noseDrop: 0.02,  crownLift: 0.03 },
+          { key: 'insect_mandible',  label: 'Insectoid Head',   len: 0.36, h: 0.20, w: 0.20, snoutTaper: 0.46, noseDrop: -0.08, crownLift: 0.05 }
+        ],
+        crown: [
+          { key: 'copper_crest_cap', label: 'Copper Crown Cap', hasCap: true,  dome: 0.04, ridge: 0.02, frill: 0.00 },
+          { key: 'flat_cap',         label: 'Flat Crown',       hasCap: true,  dome: 0.00, ridge: 0.00, frill: 0.00 },
+          { key: 'domed_brow',       label: 'Domed Brow',       hasCap: false, dome: 0.07, ridge: 0.01, frill: 0.00 },
+          { key: 'ridged_casque',    label: 'Ridged Casque',    hasCap: true,  dome: 0.05, ridge: 0.08, frill: 0.00 },
+          { key: 'flared_frill',     label: 'Flared Frill',     hasCap: true,  dome: 0.03, ridge: 0.03, frill: 0.14 }
+        ],
+        muzzle: [
+          { key: 'blunt_grazer',    label: 'Blunt Grazer',    lenMul: 1.00, tipW: 1.00, jawDepth: 1.00 },
+          { key: 'tapered_browser', label: 'Tapered Browser', lenMul: 1.12, tipW: 0.76, jawDepth: 0.88 },
+          { key: 'deep_crusher',    label: 'Deep Crusher',    lenMul: 0.94, tipW: 1.18, jawDepth: 1.24 },
+          { key: 'pointed_snapper', label: 'Pointed Snapper', lenMul: 1.22, tipW: 0.58, jawDepth: 0.84 },
+          { key: 'narrow_forager',  label: 'Narrow Forager',  lenMul: 1.06, tipW: 0.68, jawDepth: 0.78 }
+        ],
+        cheek: [
+          { key: 'sleek_cheek',  label: 'Sleek Cheek',  flare: 1.00, earSize: 0.00 },
+          { key: 'flared_jaw',   label: 'Flared Jaw',   flare: 1.18, earSize: 0.00 },
+          { key: 'eared_alert',  label: 'Alert Ears',   flare: 1.04, earSize: 0.12 },
+          { key: 'plated_cheek', label: 'Plated Cheek', flare: 1.14, earSize: 0.06 }
+        ]
+      }
+    },
+
+    horn: {
+      prefix: 'horn',
+      axes: {
+        archetype: [
+          { key: 'nasal_needle_twin',  label: 'Twin Nasal Needles', len: 0.48, baseR: 0.028, curve: 0.02,  dir: [0.98, 0.14, 0.08],  branch: false, dorsal: false },
+          { key: 'oryx_straight',      label: 'Oryx Lance',         len: 0.62, baseR: 0.036, curve: -0.04, dir: [-0.45, 0.88, 0.12], branch: false, dorsal: false },
+          { key: 'gazelle_lyre',       label: 'Lyre Horns',         len: 0.44, baseR: 0.032, curve: 0.14,  dir: [-0.20, 0.94, 0.25], branch: false, dorsal: false },
+          { key: 'bull_swept',         label: 'Swept Bull Horn',    len: 0.50, baseR: 0.055, curve: 0.20,  dir: [0.22, 0.55, 0.80],  branch: false, dorsal: false },
+          { key: 'ram_spiral',         label: 'Spiral Ram Horn',    len: 0.54, baseR: 0.062, curve: 0.34,  dir: [-0.30, 0.45, 0.84], branch: false, dorsal: false },
+          { key: 'rhino_blade',        label: 'Rhino Nasal Blade',  len: 0.38, baseR: 0.065, curve: -0.10, dir: [0.40, 0.91, 0.00],  branch: false, dorsal: false },
+          { key: 'unicorn_lance',      label: 'Unicorn Spire',      len: 0.66, baseR: 0.042, curve: 0.00,  dir: [0.68, 0.73, 0.00],  branch: false, dorsal: false },
+          { key: 'stag_branched',      label: 'Branched Antler',    len: 0.56, baseR: 0.036, curve: 0.10,  dir: [-0.15, 0.90, 0.38], branch: true,  dorsal: false },
+          { key: 'moose_palm',         label: 'Palmated Antler',    len: 0.52, baseR: 0.055, curve: 0.12,  dir: [-0.10, 0.68, 0.72], branch: true,  dorsal: false },
+          { key: 'ceratops_brow',      label: 'Ceratops Brow Horn', len: 0.58, baseR: 0.052, curve: 0.08,  dir: [0.85, 0.48, 0.20],  branch: false, dorsal: false },
+          { key: 'ibex_scimitar',      label: 'Ibex Scimitar',      len: 0.64, baseR: 0.048, curve: -0.26, dir: [-0.55, 0.80, 0.18], branch: false, dorsal: false },
+          { key: 'kudu_corkscrew',     label: 'Kudu Twist',         len: 0.68, baseR: 0.040, curve: 0.22,  dir: [-0.28, 0.92, 0.26], branch: false, dorsal: false },
+          { key: 'tusks_forward',      label: 'Ivory Tusks',        len: 0.54, baseR: 0.044, curve: 0.18,  dir: [0.92, -0.18, 0.18], branch: false, dorsal: false },
+          { key: 'crown_spikes',       label: 'Crown Spikes',       len: 0.26, baseR: 0.040, curve: 0.00,  dir: [-0.35, 0.88, 0.28], branch: false, dorsal: false },
+          { key: 'dorsal_withers',     label: 'Withers Fin Spike',  len: 0.30, baseR: 0.072, curve: -0.04, dir: [-0.24, 0.97, 0.00], branch: false, dorsal: true  },
+          { key: 'spine_ridge_studs',  label: 'Spine Ridge Studs',  len: 0.08, baseR: 0.026, curve: -0.01, dir: [-0.12, 0.99, 0.00], branch: false, dorsal: true  }
+        ],
+        sweep: [
+          { key: 'straight_forward', label: 'Straight',    pitchD: 0.00, yawD: 0.00, curveMul: 0.25 },
+          { key: 'upswept',          label: 'Upswept',     pitchD: 0.26, yawD: 0.00, curveMul: 1.15 },
+          { key: 'backswept',        label: 'Backswept',   pitchD: -0.22, yawD: 0.00, curveMul: 1.25 },
+          { key: 'inward_hook',      label: 'Inward Hook', pitchD: 0.10, yawD: -0.22, curveMul: 1.40 },
+          { key: 'flared_wide',      label: 'Flared Wide', pitchD: 0.08, yawD: 0.30, curveMul: 0.90 }
+        ],
+        section: [
+          { key: 'smooth_cone',  label: 'Smooth Cone',  sides: 6, ringRib: 0.00, flatRatio: 1.00 },
+          { key: 'faceted_hex',  label: 'Faceted Hex',  sides: 5, ringRib: 0.00, flatRatio: 0.92 },
+          { key: 'ringed_annuli',label: 'Ringed Bone',  sides: 6, ringRib: 0.16, flatRatio: 1.00 },
+          { key: 'fluted_blade', label: 'Fluted Blade', sides: 6, ringRib: 0.04, flatRatio: 0.56 },
+          { key: 'ridged_bone',  label: 'Ridged Horn',  sides: 5, ringRib: 0.12, flatRatio: 0.80 }
+        ],
+        tier: [
+          { key: 'short_stub',     label: 'Short',    lenMul: 0.62, rMul: 0.88 },
+          { key: 'medium_spear',   label: 'Medium',   lenMul: 0.86, rMul: 1.00 },
+          { key: 'long_needle',    label: 'Long',     lenMul: 1.05, rMul: 0.96 },
+          { key: 'colossal_lance', label: 'Colossal', lenMul: 1.38, rMul: 1.22 }
+        ]
+      }
+    },
+
+    leg: {
+      prefix: 'leg',
+      axes: {
+        archetype: [
+          { key: 'ungulate_tall_fore',  label: 'Tall Ungulate Foreleg', totalH: 1.26, upperR: 0.135, midR: 0.074, lowerR: 0.056, kneeX: 0.02,  hockX: -0.02, kind: 'fore' },
+          { key: 'ungulate_angled_hind',label: 'Angled Ungulate Hind',  totalH: 1.26, upperR: 0.168, midR: 0.090, lowerR: 0.058, kneeX: 0.10,  hockX: -0.18, kind: 'hind' },
+          { key: 'giraffe_stilt',       label: 'Giraffe Stilt Leg',     totalH: 1.56, upperR: 0.125, midR: 0.068, lowerR: 0.050, kneeX: 0.03,  hockX: -0.04, kind: 'fore' },
+          { key: 'deer_slender',        label: 'Slender Cervid Leg',    totalH: 1.18, upperR: 0.115, midR: 0.058, lowerR: 0.044, kneeX: 0.05,  hockX: -0.14, kind: 'hind' },
+          { key: 'equine_muscular',     label: 'Equine Runner',         totalH: 1.22, upperR: 0.155, midR: 0.082, lowerR: 0.056, kneeX: 0.04,  hockX: -0.12, kind: 'hind' },
+          { key: 'elephant_pillar',     label: 'Titan Pillar Leg',      totalH: 1.20, upperR: 0.210, midR: 0.175, lowerR: 0.165, kneeX: 0.01,  hockX: 0.00,  kind: 'fore' },
+          { key: 'feline_digitigrade',  label: 'Feline Prowler Leg',    totalH: 0.96, upperR: 0.145, midR: 0.088, lowerR: 0.064, kneeX: 0.09,  hockX: -0.14, kind: 'hind' },
+          { key: 'canine_runner',       label: 'Canine Sprinter',       totalH: 1.02, upperR: 0.130, midR: 0.072, lowerR: 0.052, kneeX: 0.06,  hockX: -0.13, kind: 'hind' },
+          { key: 'theropod_raptor',     label: 'Theropod Strider',      totalH: 1.18, upperR: 0.185, midR: 0.100, lowerR: 0.066, kneeX: 0.15,  hockX: -0.20, kind: 'hind' },
+          { key: 'kangaroo_spring',     label: 'Macropod Spring Leg',   totalH: 1.04, upperR: 0.175, midR: 0.086, lowerR: 0.058, kneeX: 0.18,  hockX: -0.22, kind: 'hind' },
+          { key: 'bear_plantigrade',    label: 'Ursine Heavy Leg',      totalH: 0.94, upperR: 0.180, midR: 0.135, lowerR: 0.110, kneeX: 0.04,  hockX: -0.05, kind: 'fore' },
+          { key: 'reptile_sprawling',   label: 'Sprawling Reptile',     totalH: 0.68, upperR: 0.120, midR: 0.085, lowerR: 0.065, kneeX: 0.12,  hockX: 0.08,  kind: 'sprawl' },
+          { key: 'insect_jointed',      label: 'Chitin Jointed Leg',    totalH: 0.92, upperR: 0.068, midR: 0.048, lowerR: 0.026, kneeX: 0.16,  hockX: -0.10, kind: 'sprawl' },
+          { key: 'crab_armored',        label: 'Armored Crustacean',    totalH: 0.78, upperR: 0.095, midR: 0.070, lowerR: 0.036, kneeX: 0.18,  hockX: -0.06, kind: 'sprawl' },
+          { key: 'avian_talon',         label: 'Avian Perch Leg',       totalH: 0.88, upperR: 0.105, midR: 0.052, lowerR: 0.036, kneeX: 0.08,  hockX: -0.16, kind: 'hind' }
+        ],
+        foot: [
+          { key: 'cloven_hoof',    label: 'Cloven Hoof',    hoofH: 0.11, hoofW: 1.15, claws: 0 },
+          { key: 'solid_hoof',     label: 'Solid Hoof',     hoofH: 0.12, hoofW: 1.24, claws: 0 },
+          { key: 'padded_paw',     label: 'Padded Paw',     hoofH: 0.09, hoofW: 1.38, claws: 3 },
+          { key: 'sickle_claw',    label: 'Sickle Talon',   hoofH: 0.10, hoofW: 1.22, claws: 3 },
+          { key: 'three_toed_pad', label: 'Three-Toed Foot',hoofH: 0.11, hoofW: 1.48, claws: 3 },
+          { key: 'hooked_talon',   label: 'Raptor Talon',   hoofH: 0.09, hoofW: 1.30, claws: 3 }
+        ],
+        pattern: [
+          { key: 'okapi_stripes',  label: 'Okapi Banded',   bands: 5, bandStart: 0.24 },
+          { key: 'solid',          label: 'Solid Coat',     bands: 0, bandStart: 1.00 },
+          { key: 'zebra_bands',    label: 'Full Zebra',     bands: 7, bandStart: 0.08 },
+          { key: 'socked_ankles',  label: 'Dark Socks',     bands: 1, bandStart: 0.72 },
+          { key: 'spotted_knees',  label: 'Banded Knees',   bands: 3, bandStart: 0.35 }
+        ],
+        build: [
+          { key: 'gracile',     label: 'Gracile',     rMul: 0.82, hMul: 1.06 },
+          { key: 'athletic',    label: 'Athletic',    rMul: 1.00, hMul: 1.00 },
+          { key: 'muscular',    label: 'Muscular',    rMul: 1.20, hMul: 0.96 },
+          { key: 'heavy_titan', label: 'Titan Heavy', rMul: 1.42, hMul: 0.92 }
+        ]
+      }
+    },
+
+    arm: {
+      prefix: 'arm',
+      axes: {
+        archetype: [
+          { key: 'primate_reach',    label: 'Primate Arm',       len: 0.88, r: 0.092, isWing: false, isFin: false },
+          { key: 'raptor_grasper',   label: 'Raptor Forearm',    len: 0.56, r: 0.068, isWing: false, isFin: false },
+          { key: 'mantis_scythe',    label: 'Mantis Scythe',     len: 0.78, r: 0.060, isWing: false, isFin: false },
+          { key: 'bear_swiper',      label: 'Ursine Forearm',    len: 0.82, r: 0.132, isWing: false, isFin: false },
+          { key: 'gorilla_knuckle',  label: 'Knuckle-Walker Arm',len: 0.98, r: 0.125, isWing: false, isFin: false },
+          { key: 'crab_pincer',      label: 'Armored Pincer',    len: 0.72, r: 0.105, isWing: false, isFin: false },
+          { key: 'feathered_wing',   label: 'Feathered Wing',    len: 1.32, r: 0.075, isWing: true,  isFin: false },
+          { key: 'bat_membranous',   label: 'Membranous Wing',   len: 1.38, r: 0.065, isWing: true,  isFin: false },
+          { key: 'dragon_spined',    label: 'Dragon Wing',       len: 1.54, r: 0.082, isWing: true,  isFin: false },
+          { key: 'insect_gossamer',  label: 'Gossamer Wing',     len: 1.08, r: 0.042, isWing: true,  isFin: false },
+          { key: 'flipper_pectoral', label: 'Pectoral Flipper',  len: 0.84, r: 0.095, isWing: false, isFin: true  },
+          { key: 'manta_fin',        label: 'Manta Wing Fin',    len: 1.24, r: 0.080, isWing: false, isFin: true  },
+          { key: 'tendril_whip',     label: 'Prehensile Tendril',len: 0.96, r: 0.056, isWing: false, isFin: false },
+          { key: 'spined_blade_arm', label: 'Blade Forelimb',    len: 0.80, r: 0.086, isWing: false, isFin: false }
+        ],
+        tip: [
+          { key: 'three_claw',      label: '3-Claw Hand',    fingers: 3, spread: 0.22 },
+          { key: 'five_finger',     label: '5-Finger Hand',  fingers: 4, spread: 0.28 },
+          { key: 'pincer_blade',    label: 'Pincer Blade',   fingers: 2, spread: 0.34 },
+          { key: 'hoofed_knuckle',  label: 'Armored Fist',   fingers: 1, spread: 0.10 },
+          { key: 'feathered_pinion',label: 'Pinion Tip',     fingers: 3, spread: 0.42 }
+        ],
+        posture: [
+          { key: 'relaxed',         label: 'Relaxed',        bend: 0.35, lift: -0.25 },
+          { key: 'forward_reach',   label: 'Forward Reach',  bend: 0.55, lift: 0.10 },
+          { key: 'folded_back',     label: 'Folded Back',    bend: 0.85, lift: 0.05 },
+          { key: 'spread_wide',     label: 'Spread Wide',    bend: 0.15, lift: 0.32 },
+          { key: 'defensive_guard', label: 'Guard Stance',   bend: 0.72, lift: 0.24 }
+        ],
+        detail: [
+          { key: 'smooth',         label: 'Smooth',         band: false, spikes: false },
+          { key: 'braced_forearm', label: 'Braced',         band: false, spikes: true  },
+          { key: 'spined_elbow',   label: 'Spined Elbow',   band: true,  spikes: true  },
+          { key: 'banded_pattern', label: 'Striped Bands',  band: true,  spikes: false }
+        ]
+      }
+    },
+
+    eye: {
+      prefix: 'eye',
+      axes: {
+        archetype: [
+          { key: 'ungulate_brow_almond', label: 'Ungulate Brow Eye',   r: 0.044, stretchX: 1.24, stretchY: 0.86, stalk: 0.00 },
+          { key: 'predator_slit',        label: 'Predator Slit Eye',   r: 0.042, stretchX: 1.32, stretchY: 0.78, stalk: 0.00 },
+          { key: 'round_glossy',         label: 'Round Glossy Eye',    r: 0.048, stretchX: 1.00, stretchY: 1.00, stalk: 0.00 },
+          { key: 'avian_keen',           label: 'Keen Avian Eye',      r: 0.046, stretchX: 1.08, stretchY: 0.96, stalk: 0.00 },
+          { key: 'insect_compound',      label: 'Compound Facet Eye',  r: 0.062, stretchX: 1.15, stretchY: 1.22, stalk: 0.00 },
+          { key: 'stalked_crab',         label: 'Stalked Eye',         r: 0.040, stretchX: 1.00, stretchY: 1.00, stalk: 0.14 },
+          { key: 'deep_armored',         label: 'Armored Deep Eye',    r: 0.038, stretchX: 1.18, stretchY: 0.74, stalk: 0.00 },
+          { key: 'glowing_biolum',       label: 'Bioluminescent Orb',  r: 0.050, stretchX: 1.04, stretchY: 1.04, stalk: 0.00 },
+          { key: 'reptile_hooded',       label: 'Hooded Reptile Eye',  r: 0.044, stretchX: 1.20, stretchY: 0.82, stalk: 0.00 },
+          { key: 'mammalian_gentle',     label: 'Gentle Herbivore Eye',r: 0.046, stretchX: 1.16, stretchY: 0.92, stalk: 0.00 },
+          { key: 'nocturnal_large',      label: 'Nocturnal Wide Eye',  r: 0.058, stretchX: 1.05, stretchY: 1.05, stalk: 0.00 },
+          { key: 'abyssal_lens',         label: 'Abyssal Lens Eye',    r: 0.054, stretchX: 1.00, stretchY: 1.00, stalk: 0.04 }
+        ],
+        brow: [
+          { key: 'warm_brow_patch', label: 'Warm Brow Wrap', browR: 1.52, depth: 0.020 },
+          { key: 'heavy_ridge',     label: 'Heavy Brow Ridge',browR: 1.65, depth: 0.032 },
+          { key: 'sleek_flush',     label: 'Flush Orbit',    browR: 1.20, depth: 0.012 },
+          { key: 'ringed_socket',   label: 'Ringed Socket',  browR: 1.40, depth: 0.024 },
+          { key: 'crested_orbit',   label: 'Crested Orbit',  browR: 1.58, depth: 0.028 }
+        ],
+        pupil: [
+          { key: 'round_catchlight',    label: 'Bright Catchlight', glint: 0.34, unlit: true },
+          { key: 'horizontal_ungulate', label: 'Ungulate Glint',    glint: 0.28, unlit: true },
+          { key: 'vertical_slit',       label: 'Slit Glint',        glint: 0.22, unlit: true },
+          { key: 'starburst_glow',      label: 'Luminous Glow',     glint: 0.44, unlit: true },
+          { key: 'solid_obsidian',      label: 'Obsidian Gloss',    glint: 0.26, unlit: true }
+        ],
+        iris: [
+          { key: 'obsidian_gloss', label: 'Obsidian Navy',  hex: '#111624' },
+          { key: 'amber_gold',     label: 'Amber Gold',     hex: '#d97706' },
+          { key: 'emerald_jade',   label: 'Emerald Jade',   hex: '#10b981' },
+          { key: 'ice_cyan',       label: 'Glacial Cyan',   hex: '#38bdf8' }
+        ]
+      }
+    },
+
+    tail: {
+      prefix: 'tail',
+      axes: {
+        archetype: [
+          { key: 'ungulate_short_stub', label: 'Short Ungulate Stub',  len: 0.19, baseR: 0.052, tipR: 0.016, club: 0, fluke: 0 },
+          { key: 'deer_flag',           label: 'Deer Flag Tail',       len: 0.28, baseR: 0.064, tipR: 0.022, club: 0, fluke: 0 },
+          { key: 'horse_flowing',       label: 'Flowing Brush Tail',   len: 0.68, baseR: 0.058, tipR: 0.044, club: 0, fluke: 0 },
+          { key: 'lion_tufted',         label: 'Tufted Savanna Tail',  len: 0.86, baseR: 0.046, tipR: 0.054, club: 1, fluke: 0 },
+          { key: 'wolf_plume',          label: 'Plumed Tail',          len: 0.64, baseR: 0.072, tipR: 0.032, club: 0, fluke: 0 },
+          { key: 'theropod_balance',    label: 'Theropod Countertail', len: 1.34, baseR: 0.145, tipR: 0.022, club: 0, fluke: 0 },
+          { key: 'sauropod_whip',       label: 'Sauropod Whip Tail',   len: 1.65, baseR: 0.135, tipR: 0.014, club: 0, fluke: 0 },
+          { key: 'ankylo_club',         label: 'Ankylosaur Club',      len: 1.05, baseR: 0.095, tipR: 0.135, club: 2, fluke: 0 },
+          { key: 'stego_thagomizer',    label: 'Thagomizer Spiked',    len: 1.12, baseR: 0.105, tipR: 0.030, club: 3, fluke: 0 },
+          { key: 'scorpion_stinger',    label: 'Arched Stinger Tail',  len: 0.98, baseR: 0.068, tipR: 0.014, club: 0, fluke: 0 },
+          { key: 'shark_caudal',        label: 'Shark Caudal Fin',     len: 0.88, baseR: 0.110, tipR: 0.022, club: 0, fluke: 1 },
+          { key: 'whale_fluke',         label: 'Cetacean Fluke',       len: 0.96, baseR: 0.115, tipR: 0.028, club: 0, fluke: 2 }
+        ],
+        posture: [
+          { key: 'tucked_down',    label: 'Tucked Down',    pitch: -0.92, droop: -0.18 },
+          { key: 'level_straight', label: 'Level',          pitch: -0.12, droop: -0.05 },
+          { key: 'arched_high',    label: 'Arched High',    pitch: 0.45,  droop: 0.12  },
+          { key: 'curled_tip',     label: 'Curled Tip',     pitch: 0.15,  droop: 0.28  },
+          { key: 'sweeping_s',     label: 'S-Curve Sweep',  pitch: -0.20, droop: 0.16  }
+        ],
+        coating: [
+          { key: 'faceted_taper', label: 'Smooth Taper', bands: false, ridge: false },
+          { key: 'tufted_end',    label: 'Tufted Tip',   bands: false, ridge: false },
+          { key: 'plated_top',    label: 'Plated Ridge', bands: false, ridge: true  },
+          { key: 'striped_rings', label: 'Ringed Bands', bands: true,  ridge: false },
+          { key: 'finned_keel',   label: 'Keeled Fin',   bands: true,  ridge: true  }
+        ],
+        lengthTier: [
+          { key: 'stubby',     label: 'Stubby', lenMul: 0.88, rMul: 0.96 },
+          { key: 'medium',     label: 'Medium', lenMul: 1.00, rMul: 1.00 },
+          { key: 'long',       label: 'Long',   lenMul: 1.24, rMul: 1.06 },
+          { key: 'whip_giant', label: 'Giant',  lenMul: 1.52, rMul: 1.15 }
+        ]
+      }
+    },
+
+    neck: {
+      prefix: 'neck',
+      axes: {
+        archetype: [
+          { key: 'ungulate_sloping', label: 'Sloping Ungulate Neck', len: 0.78, ang: 1.02, baseR: 0.17, tipR: 0.10, curve: -0.06 },
+          { key: 'giraffe_tall',     label: 'Towering Giraffe Neck', len: 1.24, ang: 1.16, baseR: 0.16, tipR: 0.09, curve: -0.04 },
+          { key: 'muscular_short',   label: 'Thick Muscular Neck',   len: 0.34, ang: 0.48, baseR: 0.19, tipR: 0.15, curve:  0.00 },
+          { key: 'swan_curved',      label: 'Swan S-Curve Neck',     len: 0.92, ang: 1.08, baseR: 0.12, tipR: 0.07, curve: -0.14 },
+          { key: 'serpent_long',     label: 'Serpent Coil Neck',     len: 1.10, ang: 0.62, baseR: 0.11, tipR: 0.08, curve:  0.12 },
+          { key: 'theropod_s_curve', label: 'Theropod Hunter Neck',  len: 0.56, ang: 0.74, baseR: 0.16, tipR: 0.11, curve: -0.10 },
+          { key: 'burrower_compact', label: 'Compact Burrower Neck', len: 0.24, ang: 0.22, baseR: 0.16, tipR: 0.13, curve:  0.00 },
+          { key: 'avian_slender',    label: 'Slender Avian Neck',    len: 0.62, ang: 0.96, baseR: 0.11, tipR: 0.07, curve: -0.08 },
+          { key: 'armored_plated',   label: 'Armored Plated Neck',   len: 0.52, ang: 0.64, baseR: 0.19, tipR: 0.13, curve:  0.02, plated: true },
+          { key: 'frilled_throat',   label: 'Dewlap Throat Neck',    len: 0.68, ang: 0.88, baseR: 0.18, tipR: 0.11, curve: -0.04, dewlap: true }
+        ],
+        lengthTier: [
+          { key: 'very_short', label: 'Short',  lenMul: 0.65 },
+          { key: 'compact',    label: 'Compact',lenMul: 0.85 },
+          { key: 'standard',   label: 'Medium', lenMul: 1.00 },
+          { key: 'elongated',  label: 'Long',   lenMul: 1.24 },
+          { key: 'colossal',   label: 'Giant',  lenMul: 1.50 }
+        ],
+        thickness: [
+          { key: 'slender', label: 'Slender', rMul: 0.78 },
+          { key: 'normal',  label: 'Balanced',rMul: 1.00 },
+          { key: 'thick',   label: 'Thick',   rMul: 1.22 },
+          { key: 'heavy',   label: 'Heavy',   rMul: 1.42 }
+        ],
+        posture: [
+          { key: 'forward',  label: 'Forward',  angOff: -0.22 },
+          { key: 'natural',  label: 'Natural',  angOff:  0.00 },
+          { key: 'upright',  label: 'Upright',  angOff:  0.22 }
+        ]
+      }
+    },
+
+    ear: {
+      prefix: 'ear',
+      axes: {
+        archetype: [
+          { key: 'pointed_mammal', label: 'Pointed Mammal Ear',  len: 0.14, w: 0.042, t: 0.022, dir: [-0.25, 0.88, 0.40], droop: 0.00 },
+          { key: 'shrew_rounded',  label: 'Small Shrew Ear',     len: 0.08, w: 0.044, t: 0.020, dir: [-0.30, 0.78, 0.54], droop: 0.00 },
+          { key: 'fox_tall',       label: 'Tall Fox Ear',        len: 0.22, w: 0.052, t: 0.024, dir: [-0.12, 0.94, 0.32], droop: 0.00 },
+          { key: 'lop_floppy',     label: 'Floppy Lop Ear',      len: 0.24, w: 0.056, t: 0.022, dir: [-0.15, -0.74, 0.65], droop: -0.10 },
+          { key: 'lynx_tufted',    label: 'Tufted Lynx Ear',     len: 0.18, w: 0.046, t: 0.022, dir: [-0.10, 0.92, 0.36], droop: 0.04 },
+          { key: 'bat_radar',      label: 'Wide Bat Ear',        len: 0.26, w: 0.072, t: 0.018, dir: [ 0.18, 0.86, 0.48], droop: 0.00 },
+          { key: 'deer_leaf',      label: 'Leafy Cervid Ear',    len: 0.19, w: 0.054, t: 0.020, dir: [-0.22, 0.68, 0.70], droop: 0.02 },
+          { key: 'fin_frill',      label: 'Aquatic Fin Ear',     len: 0.18, w: 0.068, t: 0.014, dir: [-0.62, 0.28, 0.73], droop: 0.00 },
+          { key: 'insect_antenna', label: 'Insect Antenna',      len: 0.42, w: 0.016, t: 0.014, dir: [ 0.78, 0.44, 0.44], droop: -0.06 },
+          { key: 'horned_ear',     label: 'Swept Crest Ear',     len: 0.20, w: 0.044, t: 0.024, dir: [-0.68, 0.56, 0.48], droop: 0.00 }
+        ],
+        size: [
+          { key: 'tiny',   label: 'Tiny',   mul: 0.62 },
+          { key: 'small',  label: 'Small',  mul: 0.82 },
+          { key: 'medium', label: 'Medium', mul: 1.00 },
+          { key: 'large',  label: 'Large',  mul: 1.28 },
+          { key: 'giant',  label: 'Giant',  mul: 1.56 }
+        ],
+        angle: [
+          { key: 'alert',  label: 'Alert',  rotY:  0.00, rotZ:  0.12 },
+          { key: 'swept',  label: 'Swept',  rotY: -0.25, rotZ: -0.18 },
+          { key: 'flared', label: 'Flared', rotY:  0.22, rotZ:  0.00 },
+          { key: 'pinned', label: 'Pinned', rotY: -0.40, rotZ: -0.32 }
+        ],
+        tint: [
+          { key: 'coat_match', label: 'Coat Tone',   darkTip: false, lightInner: false },
+          { key: 'dark_tip',   label: 'Dark Tipped', darkTip: true,  lightInner: false },
+          { key: 'pale_inner', label: 'Pale Inner',  darkTip: false, lightInner: true  }
+        ]
+      }
+    }
+  };
+
+  // Precompute strides and counts per category so ANY of the 10,800 IDs resolves in O(1)!
+  var CATEGORY_META = {};
+  var TOTAL_PART_COUNT = 0;
+
+  (function initCatalogMeta() {
+    var cats = Object.keys(CATALOG_SPEC);
+    for (var i = 0; i < cats.length; i++) {
+      var cat = cats[i];
+      var axes = CATALOG_SPEC[cat].axes;
+      var axisNames = Object.keys(axes);
+      var dims = [];
+      var total = 1;
+      for (var j = 0; j < axisNames.length; j++) {
+        var len = axes[axisNames[j]].length;
+        dims.push(len);
+        total *= len;
+      }
+      CATEGORY_META[cat] = {
+        category: cat,
+        axisNames: axisNames,
+        dims: dims,
+        count: total
+      };
+      TOTAL_PART_COUNT += total;
+    }
+  })();
+
+  function pad4(n) {
+    var s = String(n);
+    while (s.length < 4) s = '0' + s;
+    return s;
+  }
+
+  function decodePartIndex(cat, zeroBasedIdx) {
+    var meta = CATEGORY_META[cat];
+    if (!meta || zeroBasedIdx < 0 || zeroBasedIdx >= meta.count) return null;
+    var axes = CATALOG_SPEC[cat].axes;
+    var axisNames = meta.axisNames;
+    var rem = zeroBasedIdx;
+    var chosen = {};
+    var labelParts = [];
+
+    for (var i = axisNames.length - 1; i >= 0; i--) {
+      var aName = axisNames[i];
+      var arr = axes[aName];
+      var idx = rem % arr.length;
+      rem = Math.floor(rem / arr.length);
+      chosen[aName] = arr[idx];
+    }
+    for (var j = 0; j < axisNames.length; j++) {
+      labelParts.push(chosen[axisNames[j]].label);
+    }
+
+    return {
+      id: cat + '_' + pad4(zeroBasedIdx + 1),
+      category: cat,
+      index: zeroBasedIdx,
+      name: labelParts.join(' · '),
+      params: chosen,
+      symmetry: (cat === 'leg' || cat === 'arm' || cat === 'eye' || cat === 'ear') ? 'bilateral'
+              : (cat === 'horn' && !chosen.archetype.dorsal && chosen.archetype.key !== 'unicorn_lance' && chosen.archetype.key !== 'rhino_blade') ? 'bilateral'
+              : 'midline'
+    };
+  }
+
+  function encodePartFromKeys(cat, keyMap) {
+    var meta = CATEGORY_META[cat];
+    if (!meta) return null;
+    var axes = CATALOG_SPEC[cat].axes;
+    var axisNames = meta.axisNames;
+    var flat = 0;
+    for (var i = 0; i < axisNames.length; i++) {
+      var aName = axisNames[i];
+      var arr = axes[aName];
+      var targetKey = keyMap[aName];
+      var foundIdx = 0;
+      for (var k = 0; k < arr.length; k++) {
+        if (arr[k].key === targetKey) { foundIdx = k; break; }
+      }
+      flat = flat * arr.length + foundIdx;
+    }
+    return cat + '_' + pad4(flat + 1);
+  }
+
+  // Named shortcuts for key iconic parts (including every part used in the Reference Creature!)
+  var FEATURED_PARTS = {
+    ref_body: encodePartFromKeys('body', {
+      archetype: 'ungulate_sloping', posture: 'sloping_withers',
+      crossSection: 'compressed_ungulate', finish: 'saddle_patch'
+    }),
+    ref_head: encodePartFromKeys('head', {
+      archetype: 'ungulate_angular', crown: 'copper_crest_cap',
+      muzzle: 'blunt_grazer', cheek: 'sleek_cheek'
+    }),
+    ref_horns: encodePartFromKeys('horn', {
+      archetype: 'nasal_needle_twin', sweep: 'straight_forward',
+      section: 'smooth_cone', tier: 'long_needle'
+    }),
+    ref_withers_spike: encodePartFromKeys('horn', {
+      archetype: 'dorsal_withers', sweep: 'backswept',
+      section: 'faceted_hex', tier: 'medium_spear'
+    }),
+    ref_spine_studs: encodePartFromKeys('horn', {
+      archetype: 'spine_ridge_studs', sweep: 'straight_forward',
+      section: 'faceted_hex', tier: 'short_stub'
+    }),
+    ref_foreleg: encodePartFromKeys('leg', {
+      archetype: 'ungulate_tall_fore', foot: 'cloven_hoof',
+      pattern: 'okapi_stripes', build: 'athletic'
+    }),
+    ref_hindleg: encodePartFromKeys('leg', {
+      archetype: 'ungulate_angled_hind', foot: 'cloven_hoof',
+      pattern: 'okapi_stripes', build: 'athletic'
+    }),
+    ref_eye: encodePartFromKeys('eye', {
+      archetype: 'ungulate_brow_almond', brow: 'warm_brow_patch',
+      pupil: 'round_catchlight', iris: 'obsidian_gloss'
+    }),
+    ref_tail: encodePartFromKeys('tail', {
+      archetype: 'ungulate_short_stub', posture: 'tucked_down',
+      coating: 'faceted_taper', lengthTier: 'stubby'
+    })
+  };
+
+  // ==========================================================================
+  // 5. PROCEDURAL 3D GEOMETRY GENERATORS FOR ALL 7 CATEGORIES
+  // ==========================================================================
+  function buildBodyPartMesh(desc, opts) {
+    var o = opts || {};
+    var p = desc.params;
+    var arch = p.archetype;
+    var post = p.posture;
+    var cs = p.crossSection;
+    var fin = p.finish;
+
+    var primary = o.color || '#4d607e';
+    var secondary = o.secondaryColor || '#8d98a8'; // pale saddle patch
+    var chestLight = o.chestColor || '#748399';    // cool throat/chest sheen
+    var deep = shadeHex(primary, 0.80);
+
+    var mesh = createMesh(desc.id);
+
+    // Special Translucent Cell & Pre-Animal Blob geometry (ONLY cells & pre-animal blobs are translucent!)
+    if (arch.isCell) {
+      var cellPrimary = o.color || '#38bdf8';
+      var nucCol = o.secondaryColor || '#f472b6';
+      var orgCol = o.crownColor || '#fde047';
+      var baseY = 0.65;
+      if (arch.isColony) {
+        // Pre-Animal Stage: Pure soft translucent organic jelly blob (simple amorphous multicellular blob!)
+        var blobStations = [
+          { pos: [-0.46, baseY - 0.02, 0], rx: 0.14, ry: 0.13 },
+          { pos: [-0.26, baseY + 0.03, 0], rx: 0.28, ry: 0.25 },
+          { pos: [ 0.02, baseY + 0.05, 0], rx: 0.34, ry: 0.30 },
+          { pos: [ 0.28, baseY + 0.01, 0], rx: 0.27, ry: 0.24 },
+          { pos: [ 0.46, baseY - 0.02, 0], rx: 0.13, ry: 0.12 }
+        ];
+        // Faint translucent inner core glow + smooth outer jelly blob membrane (just a soft translucent blob!)
+        buildFacetedEllipsoid(mesh, [0.0, baseY + 0.02, 0], 0.22, 0.16, 0.17, 4, 8, lerpHex(cellPrimary, '#ffffff', 0.35), { bone: 'body', zone: 'blob_core', alpha: 0.28 });
+        buildSweptTube(mesh, blobStations, 10, function () {
+          return { color: cellPrimary, zone: 'cell_membrane', bone: 'body', alpha: 0.42 };
+        }, { alignSideZ: true, capStart: true, capEnd: true, bone: 'body', alpha: 0.42 });
+      } else {
+        // Cell Stage: Smooth translucent single-cell membrane with bright glowing inner nucleus & tiny vacuoles (no spiky clutter!)
+        buildFacetedEllipsoid(mesh, [0.02, baseY + 0.01, 0], 0.14, 0.13, 0.13, 5, 8, nucCol, { bone: 'body', zone: 'nucleus', alpha: 0.94 });
+        buildFacetedEllipsoid(mesh, [-0.15, baseY - 0.06, 0.08], 0.055, 0.050, 0.050, 4, 6, orgCol, { bone: 'body', zone: 'organelle', unlit: true, alpha: 0.92 });
+        buildFacetedEllipsoid(mesh, [0.16, baseY - 0.05, -0.08], 0.045, 0.042, 0.042, 4, 6, orgCol, { bone: 'body', zone: 'organelle', unlit: true, alpha: 0.92 });
+        buildFacetedEllipsoid(mesh, [0, baseY, 0], 0.42, 0.31, 0.32, 7, 12, cellPrimary, { bone: 'body', zone: 'cell_membrane', alpha: 0.34 });
+      }
+      mesh.sockets = {
+        head: { pos: [0.40, baseY, 0], dir: [1, 0, 0], up: [0, 1, 0], radius: 0.10, color: cellPrimary, bone: 'head' },
+        neck: { pos: [0.34, baseY, 0], dir: [1, 0, 0], up: [0, 1, 0], radius: 0.10, color: cellPrimary, bone: 'neck' },
+        tail: { pos: [-0.38, baseY, 0], dir: [-1, 0, 0], up: [0, 1, 0], radius: 0.06, color: cellPrimary, bone: 'tail' }
+      };
+      return mesh;
+    }
+
+    // Special Streamlined Fish Body geometry (supports Basic Tier 1 -> Apex Tier 4 fish!)
+    if (arch.isFish) {
+      var fHalf = arch.len * 0.5;
+      var fY = 0.72;
+      var hScale = (arch.chestH / 0.32) * cs.hMul;
+      var wScale = (arch.chestW / 0.16) * cs.wMul;
+      var fishStations = [
+        { pos: [-fHalf * 1.00, fY, 0],        rx: 0.040 * wScale, ry: 0.054 * hScale },
+        { pos: [-fHalf * 0.72, fY, 0],        rx: 0.092 * wScale, ry: 0.140 * hScale },
+        { pos: [-fHalf * 0.32, fY + 0.01, 0], rx: 0.145 * wScale, ry: 0.232 * hScale },
+        { pos: [ fHalf * 0.10, fY + 0.02, 0], rx: 0.168 * wScale, ry: 0.272 * hScale },
+        { pos: [ fHalf * 0.48, fY + 0.01, 0], rx: 0.154 * wScale, ry: 0.242 * hScale },
+        { pos: [ fHalf * 0.80, fY - 0.01, 0], rx: 0.110 * wScale, ry: 0.172 * hScale },
+        { pos: [ fHalf * 1.02, fY - 0.02, 0], rx: 0.042 * wScale, ry: 0.070 * hScale }
+      ];
+      var fRings = buildSweptTube(mesh, fishStations, 8, function (segIdx, sideIdx, ang) {
+        var sinA = Math.sin(ang);
+        // Countershaded fish: upper flanks primary, silver/pale belly & head secondary!
+        if (segIdx >= 5 || sinA < -0.14) {
+          return { color: secondary, zone: 'belly', bone: 'body' };
+        }
+        return { color: primary, zone: 'primary', bone: 'body' };
+      }, { alignSideZ: true, capStart: true, capEnd: true, bone: 'body' });
+
+      var finCol = o.crownColor || '#5a9199';
+      var deepFin = o.stripeColor || '#1e5c68';
+      var tier = arch.fishTier || 2;
+      // Dorsal fins scale from basic 1-fin (Stage 1) -> multi-fin sail (Stages 3–8)
+      var sailCount = arch.hasSail ? 5 : (tier === 1 ? 1 : (arch.isApex ? 3 : 2));
+      for (var sf = 0; sf < sailCount; sf++) {
+        var stFrac = sailCount === 1 ? 0.5 : (sf / (sailCount - 1));
+        var sx = lerp(-fHalf * 0.52, fHalf * 0.42, stFrac);
+        var sh = arch.hasSail ? (0.24 + Math.sin(stFrac * Math.PI) * 0.24) : (tier === 1 ? 0.14 : (arch.isApex ? 0.30 : 0.20));
+        buildFacetedSpike(mesh, [sx, fY + 0.17 * hScale, 0], [-0.34, 0.94, 0], sh, 0.020, 0.10, 5, finCol, { bone: 'body', zone: 'dorsal_fin' });
+      }
+      // Pectoral fins (L/R)
+      var pecLen = tier === 1 ? 0.18 : (arch.isApex ? 0.34 : 0.26);
+      for (var fs = -1; fs <= 1; fs += 2) {
+        buildFacetedSpike(mesh, [fHalf * 0.36, fY - 0.05 * hScale, fs * 0.13 * wScale], [-0.58, -0.32, fs * 0.74], pecLen, 0.015, 0.072, 4, deepFin, { bone: fs < 0 ? 'arm_l' : 'arm_r', zone: 'pectoral_fin' });
+      }
+      // Ventral pelvic & anal fins for Stage 2+ fish
+      if (tier >= 2) {
+        buildFacetedSpike(mesh, [-fHalf * 0.36, fY - 0.17 * hScale, 0], [-0.55, -0.84, 0], 0.16, 0.014, 0.068, 4, deepFin, { bone: 'body', zone: 'anal_fin' });
+        buildFacetedSpike(mesh, [ fHalf * 0.12, fY - 0.21 * hScale, 0], [-0.62, -0.78, 0], 0.16, 0.014, 0.058, 4, deepFin, { bone: 'body', zone: 'pelvic_fin' });
+      }
+
+      mesh.seamRings.root = { indices: fRings[3], center: computeRingCenter(mesh, fRings[3]), normal: [0, 1, 0], color: primary, bone: 'body' };
+      mesh.sockets = {
+        head:   { pos: [fHalf * 0.72, fY, 0], dir: [1, 0, 0], up: [0, 1, 0], radius: 0.12, color: secondary, bone: 'head' },
+        neck:   { pos: [fHalf * 0.72, fY, 0], dir: [1, 0, 0], up: [0, 1, 0], radius: 0.12, color: secondary, bone: 'neck' },
+        armL:   { pos: [fHalf * 0.22, fY + 0.05 * hScale, -0.14 * wScale], dir: [0, 0.2, -1], up: [0, 1, 0], radius: 0.06, color: primary, bone: 'arm_l' },
+        armR:   { pos: [fHalf * 0.22, fY + 0.05 * hScale,  0.14 * wScale], dir: [0, 0.2,  1], up: [0, 1, 0], radius: 0.06, color: primary, bone: 'arm_r' },
+        eyeL:   { pos: [fHalf * 0.72, fY + 0.04 * hScale, -0.105 * wScale], dir: [0.1, 0, -1], up: [0, 1, 0], radius: 0.036, color: secondary, bone: 'body' },
+        eyeR:   { pos: [fHalf * 0.72, fY + 0.04 * hScale,  0.105 * wScale], dir: [0.1, 0,  1], up: [0, 1, 0], radius: 0.036, color: secondary, bone: 'body' },
+        tail:   { pos: [-fHalf * 0.92, fY, 0], dir: [-1, 0, 0], up: [0, 1, 0], radius: 0.05, color: deepFin, bone: 'tail' }
+      };
+      return mesh;
+    }
+
+    var halfLen = arch.len * 0.5;
+    var slope = arch.slopeY * post.slopeMul;
+    var sides = arch.sides || 8;
+
+    // 7 anatomical stations along the torso from rump (0) -> pelvis -> lumbar -> mid -> thorax -> chest -> front brisket (6)
+    var stations = [
+      { t: 0.00, pos: [-halfLen * 1.14, 1.28 - slope * 0.55, 0], x: -halfLen * 1.14, y: 1.28 - slope * 0.55, rx: arch.rumpW * 0.56 * cs.wMul, ry: arch.rumpH * 0.58 * cs.hMul },
+      { t: 0.14, pos: [-halfLen * 0.92, 1.32 - slope * 0.38, 0], x: -halfLen * 0.92, y: 1.32 - slope * 0.38, rx: arch.rumpW * 0.96 * cs.wMul, ry: arch.rumpH * 0.95 * cs.hMul },
+      { t: 0.34, pos: [-halfLen * 0.44, 1.35 - slope * 0.12 + post.arch * 0.5, 0], x: -halfLen * 0.44, y: 1.35 - slope * 0.12 + post.arch * 0.5, rx: arch.rumpW * 0.92 * cs.wMul, ry: arch.rumpH * 0.94 * cs.hMul },
+      { t: 0.56, pos: [ halfLen * 0.08, 1.39 + slope * 0.16 + post.arch, 0], x: halfLen * 0.08, y: 1.39 + slope * 0.16 + post.arch, rx: lerp(arch.rumpW, arch.chestW, 0.55) * cs.wMul, ry: lerp(arch.rumpH, arch.chestH, 0.52) * cs.hMul },
+      { t: 0.78, pos: [ halfLen * 0.56, 1.43 + slope * 0.46 + post.arch * 0.4, 0], x: halfLen * 0.56, y: 1.43 + slope * 0.46 + post.arch * 0.4, rx: arch.chestW * 1.04 * cs.wMul, ry: arch.chestH * 1.04 * cs.hMul },
+      { t: 0.92, pos: [ halfLen * 0.88, 1.41 + slope * 0.38, 0], x: halfLen * 0.88, y: 1.41 + slope * 0.38, rx: arch.chestW * 0.86 * cs.wMul, ry: arch.chestH * 0.88 * cs.hMul },
+      { t: 1.00, pos: [ halfLen * 1.04, 1.36 + slope * 0.20, 0], x: halfLen * 1.04, y: 1.36 + slope * 0.20, rx: arch.chestW * 0.44 * cs.wMul, ry: arch.chestH * 0.48 * cs.hMul }
+    ];
+
+    // Cross-section deformation (axisA = +Z right, axisB = +Y up)
+    // angle 0 = +Z (right flank), PI/2 = +Y (dorsal spine), PI = -Z (left flank), 3PI/2 = -Y (belly/keel)
+    function torsoProfile(ang, ca, sa, u, v) {
+      var uu = u, vv = v;
+      if (sa > 0.35) {
+        // Dorsal spine shape (flat top vs subtle dorsal ridge)
+        vv *= (1 - cs.flatTop * 0.4 + fin.ridge * Math.pow(sa, 3));
+        uu *= (1 - cs.flatTop * 0.18);
+      } else if (sa < -0.35) {
+        // Ventral chest/belly keel
+        vv *= (1 + cs.keel * Math.pow(-sa, 2));
+        uu *= (1 - cs.keel * 0.35);
+      }
+      if (fin.scutes && Math.abs(ca) > 0.7) {
+        uu *= 1.05;
+      }
+      return [uu, vv];
+    }
+
+    var bodyRings = buildSweptTube(mesh, stations, sides, function (segIdx, sideIdx, ang) {
+      var sinA = Math.sin(ang); // +1 top (spine), -1 bottom (belly)
+      // Pale silver-grey dorsal saddle patch across the croup & lower back (segments 0..3, upper faces)
+      if (fin.hasSaddle && segIdx >= 0 && segIdx <= 2 && sinA > 0.25) {
+        return { color: secondary, zone: 'saddle', bone: 'body' };
+      }
+      // Subtle triangular pale flank accent on the hip right below the saddle
+      if (fin.hasSaddle && segIdx === 1 && sideIdx === (sides - 1) && o.hipAccent) {
+        return { color: lerpHex(primary, secondary, 0.72), zone: 'saddle_accent', bone: 'body' };
+      }
+      // Lighter throat/brisket front highlight
+      if (segIdx >= 4 && sinA < -0.35) {
+        return { color: lerpHex(primary, chestLight, 0.55), zone: 'brisket', bone: 'body' };
+      }
+      if (sinA < -0.55) {
+        return { color: deep, zone: 'belly', bone: 'body' };
+      }
+      return { color: primary, zone: 'primary', bone: 'body' };
+    }, {
+      alignSideZ: true,
+      profileFn: torsoProfile,
+      capStart: true,
+      capEnd: true,
+      bone: 'body'
+    });
+
+    // Optional integrated continuous neck (or expose neckSocket for modular neck/head!)
+    var withersPos = [halfLen * 0.58, stations[4].y + stations[4].ry * 0.85, 0];
+    var chestFront = [halfLen * 0.78, stations[5].y + stations[5].ry * 0.18, 0];
+
+    var neckLen = o.neckLen !== undefined ? o.neckLen : arch.neckLen;
+    var neckAng = (o.neckAng !== undefined ? o.neckAng : arch.neckAng) + post.neckTilt;
+    var neckBasePos = [halfLen * 0.62, stations[4].y + stations[4].ry * 0.25, 0];
+
+    var neckTopPos = [
+      neckBasePos[0] + Math.cos(neckAng) * neckLen,
+      neckBasePos[1] + Math.sin(neckAng) * neckLen,
+      0
+    ];
+
+    if (o.includeNeck !== false && neckLen > 0.08) {
+      var nBaseRx = arch.chestW * 0.66 * cs.wMul;
+      var nBaseRy = arch.chestH * 0.54 * cs.hMul;
+      var nTopRx = nBaseRx * 0.62;
+      var nTopRy = nBaseRy * 0.56;
+
+      var neckStations = [];
+      var nSteps = 5;
+      for (var ni = 0; ni <= nSteps; ni++) {
+        var nt = ni / nSteps;
+        // Graceful S-curve neck leaning forward from deep chest up to head
+        var curveX = Math.sin(nt * Math.PI) * (-0.06 * neckLen);
+        var curveY = Math.sin(nt * Math.PI) * (0.04 * neckLen);
+        var px = lerp(neckBasePos[0], neckTopPos[0], nt) + curveX;
+        var py = lerp(neckBasePos[1], neckTopPos[1], nt) + curveY;
+        // Slightly embed base inside torso so chest->neck flows seamlessly
+        if (ni === 0) {
+          px -= Math.cos(neckAng) * 0.14;
+          py -= Math.sin(neckAng) * 0.14;
+        }
+        var taper = lerp(1.0, 0.56, Math.pow(nt, 0.82));
+        // Slight flared base at chest brisket
+        if (ni === 0) taper = 1.24;
+        else if (ni === 1) taper = 1.04;
+        neckStations.push({
+          pos: [px, py, 0],
+          rx: nBaseRx * taper,
+          ry: nBaseRy * taper
+        });
+      }
+
+      var neckRings = buildSweptTube(mesh, neckStations, 7, function (segIdx, sideIdx, ang) {
+        // Front throat highlight strip facing forward-down
+        var sinA = Math.sin(ang);
+        if (sinA < -0.45 && segIdx <= 3) {
+          return { color: lerpHex(primary, chestLight, 0.68), zone: 'throat', bone: 'neck' };
+        }
+        return { color: primary, zone: 'neck', bone: 'neck' };
+      }, {
+        alignSideZ: true,
+        capStart: false,
+        capEnd: true,
+        bone: 'neck'
+      });
+
+      mesh.seamRings.neckBase = {
+        indices: neckRings[0],
+        center: computeRingCenter(mesh, neckRings[0]),
+        normal: v3Norm([-Math.cos(neckAng), -Math.sin(neckAng), 0]),
+        color: primary,
+        bone: 'neck'
+      };
+      mesh.seamRings.neckTop = {
+        indices: neckRings[neckRings.length - 1],
+        center: computeRingCenter(mesh, neckRings[neckRings.length - 1]),
+        normal: v3Norm([Math.cos(neckAng), Math.sin(neckAng), 0]),
+        color: primary,
+        bone: 'neck'
+      };
+    }
+
+    // Record anatomical attachment sockets for modular Spore parts!
+    // Tail socket sits slightly inside the rear rump so tails are NEVER disconnected!
+    var directHeadPos = [halfLen * 0.88, stations[5].y + stations[5].ry * 0.24, 0];
+    mesh.sockets = {
+      head:      { pos: (o.includeNeck === false) ? directHeadPos : neckTopPos, dir: [1, 0, 0], up: [0, 1, 0], radius: arch.chestW * 0.42, color: primary, bone: 'head' },
+      neck:      { pos: [halfLen * 0.68, stations[4].y + stations[4].ry * 0.22, 0], dir: [0.6, 0.8, 0], up: [0, 1, 0], radius: arch.chestW * 0.55, color: primary, bone: 'neck' },
+      shoulderL: { pos: [halfLen * 0.70, stations[4].y - stations[4].ry * 0.36, -arch.chestW * 0.72 * cs.wMul], dir: [0, -1, 0], up: [1, 0, 0], radius: 0.14, color: primary, bone: 'leg_fl' },
+      shoulderR: { pos: [halfLen * 0.70, stations[4].y - stations[4].ry * 0.36,  arch.chestW * 0.72 * cs.wMul], dir: [0, -1, 0], up: [1, 0, 0], radius: 0.14, color: primary, bone: 'leg_fr' },
+      hipL:      { pos: [-halfLen * 0.70, stations[1].y - stations[1].ry * 0.20, -arch.rumpW * 0.74 * cs.wMul], dir: [0, -1, 0], up: [1, 0, 0], radius: 0.16, color: primary, bone: 'leg_bl' },
+      hipR:      { pos: [-halfLen * 0.70, stations[1].y - stations[1].ry * 0.20,  arch.rumpW * 0.74 * cs.wMul], dir: [0, -1, 0], up: [1, 0, 0], radius: 0.16, color: primary, bone: 'leg_br' },
+      armL:      { pos: [halfLen * 0.56, stations[4].y + stations[4].ry * 0.06, -arch.chestW * 0.84 * cs.wMul], dir: [0.3, -0.3, -0.9], up: [0, 1, 0], radius: 0.10, color: primary, bone: 'arm_l' },
+      armR:      { pos: [halfLen * 0.56, stations[4].y + stations[4].ry * 0.06,  arch.chestW * 0.84 * cs.wMul], dir: [0.3, -0.3,  0.9], up: [0, 1, 0], radius: 0.10, color: primary, bone: 'arm_r' },
+      withers:   { pos: withersPos, dir: [-0.20, 0.98, 0], up: [1, 0, 0], radius: 0.08, color: primary, bone: 'body' },
+      midBack:   { pos: [halfLen * 0.02, stations[3].y + stations[3].ry * 0.92, 0], dir: [0, 1, 0], up: [1, 0, 0], radius: 0.06, color: primary, bone: 'body' },
+      tail:      { pos: [-halfLen * 0.94, stations[0].y + stations[0].ry * 0.14, 0], dir: [-0.85, -0.52, 0], up: [0, 1, 0], radius: 0.06, color: primary, bone: 'tail' },
+      chest:     { pos: chestFront, dir: [1, 0, 0], up: [0, 1, 0], radius: 0.16, color: chestLight, bone: 'body' }
+    };
+
+    mesh.seamRings.root = {
+      indices: bodyRings[Math.floor(bodyRings.length / 2)],
+      center: computeRingCenter(mesh, bodyRings[Math.floor(bodyRings.length / 2)]),
+      normal: [0, 1, 0],
+      color: primary,
+      bone: 'body'
+    };
+
+    return mesh;
+  }
+
+  function buildHeadPartMesh(desc, opts) {
+    var o = opts || {};
+    var p = desc.params;
+    var arch = p.archetype;
+    var crown = p.crown;
+    var muz = p.muzzle;
+    var chk = p.cheek;
+
+    var primary = o.color || '#455775';
+    var crownCol = o.crownColor || '#915538'; // warm copper-chestnut cap
+    var muzzleCol = o.muzzleColor || shadeHex(primary, 0.84);
+    var lipCol = o.lipColor || '#8d7d82';
+
+    var mesh = createMesh(desc.id);
+    var L = arch.len * muz.lenMul;
+    var H = arch.h * muz.jawDepth;
+    var W = arch.w * chk.flare;
+
+    // 6 stations along head from occiput (-0.12) -> crown/orbit -> bridge -> mid snout -> nostril -> blunt muzzle tip
+    var stations = [
+      { pos: [-0.14,  0.00, 0], rx: W * 0.82, ry: H * 0.72 }, // occiput / root ring for GapFiller!
+      { pos: [-0.02,  0.03 + arch.crownLift + crown.dome, 0], rx: W * 1.04, ry: H * 0.96 }, // cranial dome
+      { pos: [L * 0.24, 0.02 + arch.crownLift * 0.65 + crown.dome * 0.5, 0], rx: W * 0.94, ry: H * 0.88 }, // brow / eyes
+      { pos: [L * 0.54, arch.noseDrop * 0.52, 0], rx: W * 0.68 * muz.tipW, ry: H * 0.66 }, // nasal bridge
+      { pos: [L * 0.84, arch.noseDrop * 0.90, 0], rx: W * 0.54 * arch.snoutTaper * muz.tipW, ry: H * 0.50 }, // front snout
+      { pos: [L * 1.00, arch.noseDrop * 1.04, 0], rx: W * 0.42 * arch.snoutTaper * muz.tipW, ry: H * 0.36 }  // blunt nose tip
+    ];
+
+    function skullProfile(ang, ca, sa, u, v) {
+      var uu = u, vv = v;
+      // Crisp angular low-poly ungulate bridge on top, slightly tapered jawline below
+      if (sa > 0.3) {
+        vv *= (1 + crown.ridge * 1.8 * sa);
+        uu *= 0.84;
+      } else if (sa < -0.3) {
+        uu *= 0.86;
+      }
+      return [uu, vv];
+    }
+
+    var headRings = buildSweptTube(mesh, stations, 8, function (segIdx, sideIdx, ang) {
+      var sinA = Math.sin(ang); // +1 top of head/nasal bridge, -1 jaw
+      // Warm copper-chestnut cranial cap & nasal bridge sweeping from crown to nose tip!
+      if (crown.hasCap && segIdx >= 1 && sinA > 0.24) {
+        return { color: crownCol, zone: 'crown_cap', bone: 'head' };
+      }
+      // Subtle pale muzzle lip highlight at very tip
+      if (segIdx >= 4 && sinA > -0.25 && sinA <= 0.24) {
+        return { color: lerpHex(muzzleCol, lipCol, 0.35), zone: 'muzzle', bone: 'head' };
+      }
+      // Darker slate-blue cheeks & muzzle
+      if (segIdx >= 2) {
+        return { color: muzzleCol, zone: 'muzzle', bone: 'head' };
+      }
+      return { color: primary, zone: 'head', bone: 'head' };
+    }, {
+      alignSideZ: true,
+      profileFn: skullProfile,
+      capStart: false,
+      capEnd: true,
+      bone: 'head'
+    });
+
+    // Optional flared frill or alert ears
+    if (crown.frill > 0.01) {
+      buildFacetedSpike(mesh, [-0.04, H * 0.72, 0], [-0.55, 0.84, 0], crown.frill * 1.6, 0.04, W * 1.25, 6, crownCol, { bone: 'head', zone: 'frill' });
+    }
+    if (chk.earSize > 0.01) {
+      for (var es = -1; es <= 1; es += 2) {
+        buildFacetedSpike(mesh, [-0.03, H * 0.65, es * W * 0.75], [-0.30, 0.82, es * 0.50], chk.earSize * 1.5, 0.035, 0.022, 5, primary, { bone: 'head', zone: 'ear' });
+      }
+    }
+
+    mesh.seamRings.root = {
+      indices: headRings[0],
+      center: computeRingCenter(mesh, headRings[0]),
+      normal: [-1, -0.35, 0],
+      color: primary,
+      bone: 'head'
+    };
+
+    mesh.sockets = {
+      eyeL:     { pos: [L * 0.22, 0.045, -W * 0.88], dir: [0.15, 0.05, -0.98], up: [0, 1, 0], radius: 0.05, color: crownCol, bone: 'head' },
+      eyeR:     { pos: [L * 0.22, 0.045,  W * 0.88], dir: [0.15, 0.05,  0.98], up: [0, 1, 0], radius: 0.05, color: crownCol, bone: 'head' },
+      earL:     { pos: [-0.02, H * 0.72, -W * 0.74], dir: [-0.20, 0.85, -0.48], up: [0, 1, 0], radius: 0.04, color: primary, bone: 'head' },
+      earR:     { pos: [-0.02, H * 0.72,  W * 0.74], dir: [-0.20, 0.85,  0.48], up: [0, 1, 0], radius: 0.04, color: primary, bone: 'head' },
+      snoutTop: { pos: [L * 0.70, arch.noseDrop * 0.55 + H * 0.34, 0], dir: [0.98, 0.14, 0], up: [0, 1, 0], radius: 0.04, color: crownCol, bone: 'head' },
+      crownTop: { pos: [0.02, H * 0.96 + arch.crownLift, 0], dir: [0, 1, 0], up: [1, 0, 0], radius: 0.05, color: crownCol, bone: 'head' }
+    };
+
+    return mesh;
+  }
+
+  function buildHornPartMesh(desc, opts) {
+    var o = opts || {};
+    var p = desc.params;
+    var arch = p.archetype;
+    var swp = p.sweep;
+    var sec = p.section;
+    var tier = p.tier;
+
+    var color = o.color || (arch.dorsal ? '#4a5d7b' : '#ebe2c8');
+    var tipColor = o.tipColor || (arch.dorsal ? shadeHex(color, 0.78) : '#f7f1de');
+    var bone = o.bone || (arch.dorsal ? 'body' : 'head');
+
+    var mesh = createMesh(desc.id);
+    var len = (o.length !== undefined ? o.length : arch.len * tier.lenMul);
+    var baseR = (o.baseRadius !== undefined ? o.baseRadius : arch.baseR * tier.rMul);
+
+    var d0 = rotateEulerXYZ(arch.dir, 0, swp.yawD, swp.pitchD);
+    var d = v3Norm(d0);
+    var segs = sec.ringRib > 0 ? 6 : 4;
+    var stations = [];
+
+    for (var i = 0; i <= segs; i++) {
+      var t = i / segs;
+      var rib = sec.ringRib > 0 ? (1 + Math.sin(t * Math.PI * 6) * sec.ringRib * (1 - t)) : 1;
+      var taper = Math.pow(1 - t, 0.86);
+      var rA = Math.max(0.0025, baseR * taper * rib);
+      var rB = Math.max(0.0025, baseR * taper * rib * sec.flatRatio);
+
+      // Smooth curve along horn length
+      var cBend = arch.curve * swp.curveMul * t * t * len;
+      var pos = [
+        d[0] * len * t,
+        d[1] * len * t + cBend * 0.75,
+        d[2] * len * t + cBend * 0.35
+      ];
+      stations.push({ pos: pos, rx: rA, ry: rB });
+    }
+
+    var hornRings = buildSweptTube(mesh, stations, sec.sides, function (segIdx) {
+      return {
+        color: lerpHex(color, tipColor, segIdx / Math.max(1, segs - 1)),
+        zone: arch.dorsal ? 'dorsal_spike' : 'horn',
+        spec: arch.dorsal ? 0.08 : 0.25,
+        bone: bone
+      };
+    }, {
+      capStart: false,
+      capEnd: true,
+      bone: bone
+    });
+
+    // Optional antler branching tines
+    if (arch.branch) {
+      var midPt = stations[Math.floor(segs * 0.52)].pos;
+      var tineDir = v3Norm([d[0] + 0.45, d[1] + 0.55, d[2] + 0.25]);
+      buildFacetedSpike(mesh, midPt, tineDir, len * 0.42, baseR * 0.52, baseR * 0.48, sec.sides, color, {
+        tipColor: tipColor, bone: bone, zone: 'horn'
+      });
+      var upPt = stations[Math.floor(segs * 0.74)].pos;
+      var tineDir2 = v3Norm([d[0] - 0.30, d[1] + 0.65, d[2] + 0.35]);
+      buildFacetedSpike(mesh, upPt, tineDir2, len * 0.32, baseR * 0.36, baseR * 0.34, sec.sides, color, {
+        tipColor: tipColor, bone: bone, zone: 'horn'
+      });
+    }
+
+    mesh.seamRings.root = {
+      indices: hornRings[0],
+      center: computeRingCenter(mesh, hornRings[0]),
+      normal: v3Scale(d, -1),
+      color: color,
+      bone: bone
+    };
+
+    return mesh;
+  }
+
+  function buildLegPartMesh(desc, opts) {
+    var o = opts || {};
+    var p = desc.params;
+    var arch = p.archetype;
+    var foot = p.foot;
+    var pat = p.pattern;
+    var bld = p.build;
+
+    var primary = o.color || '#4e6281';
+    var stripeCol = o.stripeColor || '#2a344d'; // deep navy-indigo okapi stripes
+    var hoofCol = o.hoofColor || '#3a2a22';     // dark espresso cloven hoof
+    var bone = o.bone || (arch.kind === 'hind' ? 'leg_bl' : 'leg_fl');
+
+    var mesh = createMesh(desc.id);
+    var totalH = (o.height !== undefined ? o.height : arch.totalH * bld.hMul);
+    var rMul = (o.radiusMul !== undefined ? o.radiusMul : bld.rMul);
+    var upperR = arch.upperR * rMul;
+    var midR = arch.midR * rMul;
+    var lowerR = arch.lowerR * rMul;
+    var hoofH = foot.hoofH * (totalH / 1.24);
+
+    // Build 11 detailed vertical stations from hip/shoulder (y=0) down to hoof base (y=-totalH)
+    // Having 10 segments lets okapi horizontal leg stripes align with razor-sharp crisp polygon bands!
+    var stations = [];
+    var segCount = 10;
+    for (var i = 0; i <= segCount; i++) {
+      var t = i / segCount; // 0 = top (shoulder/hip), 1 = ground
+      var y = -t * totalH;
+      var x = 0;
+      var z = 0;
+      var rx, rz;
+
+      if (arch.kind === 'hind') {
+        // Authentic curved ungulate hind leg: muscular thigh -> forward stifle -> backward hock -> vertical cannon -> hoof
+        if (t < 0.34) {
+          var lt = t / 0.34;
+          x = lerp(0.00, arch.kneeX, Math.sin(lt * Math.PI * 0.5));
+          rx = lerp(upperR * 1.18, upperR * 0.88, lt);
+          rz = lerp(upperR * 0.86, upperR * 0.68, lt);
+        } else if (t < 0.62) {
+          var mt = (t - 0.34) / 0.28;
+          x = lerp(arch.kneeX, arch.hockX, mt);
+          rx = lerp(upperR * 0.88, midR * 0.94, mt);
+          rz = lerp(upperR * 0.68, midR * 0.78, mt);
+        } else if (t < 0.91) {
+          var ct = (t - 0.62) / 0.29;
+          x = lerp(arch.hockX, arch.hockX + 0.04, ct);
+          rx = lerp(midR * 0.86, lowerR * 0.96, ct);
+          rz = lerp(midR * 0.74, lowerR * 0.88, ct);
+        } else {
+          // Hoof flare
+          var ht = (t - 0.91) / 0.09;
+          x = arch.hockX + 0.04 + ht * 0.032;
+          rx = lowerR * foot.hoofW * lerp(0.95, 1.18, ht);
+          rz = lowerR * foot.hoofW * lerp(0.88, 1.04, ht);
+        }
+      } else if (arch.kind === 'sprawl') {
+        x = Math.sin(t * Math.PI) * arch.kneeX;
+        z = Math.sin(t * Math.PI * 0.75) * 0.26;
+        rx = lerp(upperR, lowerR, t);
+        rz = rx * 0.88;
+      } else {
+        // Tall slender ungulate foreleg: muscular deltoid -> subtle carpus/knee -> straight slender cannon -> cloven hoof
+        if (t < 0.28) {
+          var ft = t / 0.28;
+          x = lerp(0.00, arch.kneeX, ft);
+          rx = lerp(upperR * 1.12, midR * 1.12, ft);
+          rz = lerp(upperR * 0.88, midR * 0.92, ft);
+        } else if (t < 0.91) {
+          var st = (t - 0.28) / 0.63;
+          x = lerp(arch.kneeX, arch.hockX, st);
+          rx = lerp(midR * 1.04, lowerR * 0.92, st);
+          rz = lerp(midR * 0.88, lowerR * 0.84, st);
+          // Tiny joint knob at knee (t ~ 0.52)
+          if (Math.abs(t - 0.50) < 0.07) { rx *= 1.08; rz *= 1.06; }
+        } else {
+          var hft = (t - 0.91) / 0.09;
+          x = arch.hockX + hft * 0.034;
+          rx = lowerR * foot.hoofW * lerp(0.96, 1.20, hft);
+          rz = lowerR * foot.hoofW * lerp(0.86, 1.05, hft);
+        }
+      }
+
+      stations.push({ pos: [x, y, z], rx: rx, ry: rz });
+    }
+
+    var bandStart = o.bandStart !== undefined ? o.bandStart : pat.bandStart;
+    var legRings = buildSweptTube(mesh, stations, 7, function (segIdx) {
+      var t = (segIdx + 0.5) / segCount;
+      // Bottom hoof segment
+      if (segIdx === segCount - 1) {
+        return { color: hoofCol, zone: 'hoof', bone: bone };
+      }
+      // Crisp alternating horizontal okapi/zebra stripes!
+      if (pat.bands > 0 && t >= bandStart) {
+        if (pat.bands === 1) {
+          return { color: stripeCol, zone: 'leg_stripe', bone: bone };
+        }
+        // Alternate dark navy & slate-blue cleanly by segment!
+        var bandStep = segIdx - Math.floor(bandStart * segCount);
+        if (bandStep >= 0 && (bandStep % 2 === 0)) {
+          return { color: stripeCol, zone: 'leg_stripe', bone: bone };
+        }
+      }
+      return { color: primary, zone: 'leg', bone: bone };
+    }, {
+      capStart: false,
+      capEnd: true,
+      bone: bone
+    });
+
+    // Optional forward claws for padded paws / talons
+    if (foot.claws > 0) {
+      var footPos = stations[stations.length - 1].pos;
+      for (var c = -1; c <= 1; c++) {
+        buildFacetedSpike(mesh, [footPos[0] + lowerR * 0.8, footPos[1] + 0.03, footPos[2] + c * lowerR * 0.55],
+          [0.95, -0.25, c * 0.18], 0.09, 0.018, 0.014, 4, hoofCol, { bone: bone, zone: 'claw' });
+      }
+    }
+
+    mesh.seamRings.root = {
+      indices: legRings[0],
+      center: computeRingCenter(mesh, legRings[0]),
+      normal: [0, 1, 0],
+      color: primary,
+      bone: bone
+    };
+
+    mesh.sockets = {
+      foot: { pos: v3Clone(stations[stations.length - 1].pos), dir: [0, -1, 0], radius: lowerR, color: hoofCol, bone: bone }
+    };
+
+    return mesh;
+  }
+
+  function buildArmPartMesh(desc, opts) {
+    var o = opts || {};
+    var p = desc.params;
+    var arch = p.archetype;
+    var tip = p.tip;
+    var post = p.posture;
+    var det = p.detail;
+
+    var primary = o.color || '#4d607e';
+    var accent = o.accentColor || o.stripeColor || shadeHex(primary, 0.58);
+    var clawCol = o.clawColor || o.hoofColor || '#3a2a22';
+    var bone = o.bone || 'arm_l';
+
+    var mesh = createMesh(desc.id);
+    var L = arch.len;
+    var R = arch.r;
+
+    if (arch.isWing) {
+      // Faceted 3D articulated wing (leading spar + feathered/membranous airfoil panels)
+      var wLift = Math.max(0.10, post.lift);
+      var sparStations = [
+        { pos: [0, 0, 0], rx: R * 1.15, ry: R * 0.85 },
+        { pos: [0.12, wLift * 0.45, L * 0.34], rx: R * 0.86, ry: R * 0.55 },
+        { pos: [-0.04, wLift * 0.65, L * 0.70], rx: R * 0.62, ry: R * 0.36 },
+        { pos: [-0.16, wLift * 0.52, L * 1.00], rx: R * 0.25, ry: R * 0.16 }
+      ];
+      var sparRings = buildSweptTube(mesh, sparStations, 6, function (segIdx) {
+        return { color: (det.band && segIdx % 2 === 1) ? accent : primary, zone: 'wing_spar', bone: bone };
+      }, { capStart: false, capEnd: true, bone: bone });
+
+      // Wing membrane / flight feather fan (double-sided thin faceted prism)
+      var panels = 4;
+      for (var wp = 0; wp < panels; wp++) {
+        var t0 = wp / panels;
+        var t1 = (wp + 1) / panels;
+        var pLead0 = v3Lerp(sparStations[0].pos, sparStations[3].pos, t0);
+        var pLead1 = v3Lerp(sparStations[0].pos, sparStations[3].pos, t1);
+        var chord0 = L * 0.44 * Math.sin((t0 * 0.85 + 0.12) * Math.PI);
+        var chord1 = L * 0.44 * Math.sin((t1 * 0.85 + 0.12) * Math.PI);
+        var pTrail0 = [pLead0[0] - chord0, pLead0[1] - 0.05, pLead0[2]];
+        var pTrail1 = [pLead1[0] - chord1, pLead1[1] - 0.05, pLead1[2]];
+        var a0 = addVertex(mesh, pLead0);
+        var a1 = addVertex(mesh, pLead1);
+        var b1 = addVertex(mesh, pTrail1);
+        var b0 = addVertex(mesh, pTrail0);
+        var wCol = (wp % 2 === 0) ? lerpHex(primary, accent, 0.25) : primary;
+        addQuad(mesh, a0, a1, b1, b0, wCol, { bone: bone, zone: 'wing_membrane' });
+        addQuad(mesh, a0, b0, b1, a1, shadeHex(wCol, 0.86), { bone: bone, zone: 'wing_membrane' });
+      }
+
+      mesh.seamRings.root = {
+        indices: sparRings[0],
+        center: computeRingCenter(mesh, sparRings[0]),
+        normal: [0, 0, -1],
+        color: primary,
+        bone: bone
+      };
+      return mesh;
+    }
+
+    // Articulated arm or flipper
+    var stations = [
+      { pos: [0, 0, 0], rx: R * 1.15, ry: R * 1.05 },
+      { pos: [L * 0.16, -L * 0.26 + post.lift * 0.3, L * 0.18], rx: R * 0.90, ry: R * 0.86 },
+      { pos: [L * 0.38 * (1 + post.bend * 0.4), -L * 0.44 + post.lift * 0.5, L * 0.22], rx: R * 0.74, ry: R * 0.72 },
+      { pos: [L * 0.62 * (1 + post.bend * 0.3), -L * 0.52 + post.lift * 0.6, L * 0.20], rx: arch.isFin ? R * 1.35 : R * 0.64, ry: arch.isFin ? R * 0.28 : R * 0.60 },
+      { pos: [L * 0.76, -L * 0.56 + post.lift * 0.6, L * 0.18], rx: arch.isFin ? R * 0.55 : R * 0.46, ry: arch.isFin ? R * 0.16 : R * 0.42 }
+    ];
+
+    var armRings = buildSweptTube(mesh, stations, 6, function (segIdx) {
+      return { color: (det.band && segIdx % 2 === 1) ? accent : primary, zone: 'arm', bone: bone };
+    }, { capStart: false, capEnd: true, bone: bone });
+
+    if (!arch.isFin) {
+      var handPos = stations[stations.length - 1].pos;
+      for (var f = 0; f < tip.fingers; f++) {
+        var frac = tip.fingers > 1 ? (f / (tip.fingers - 1) - 0.5) : 0;
+        var fDir = v3Norm([0.85, -0.30, frac * tip.spread * 2.0]);
+        buildFacetedSpike(mesh, handPos, fDir, 0.14, R * 0.24, R * 0.20, 4, clawCol, { bone: bone, zone: 'claw' });
+      }
+    }
+
+    if (det.spikes) {
+      buildFacetedSpike(mesh, stations[2].pos, [-0.6, 0.3, 0.7], 0.14, R * 0.32, R * 0.28, 4, accent, { bone: bone, zone: 'arm_spike' });
+    }
+
+    mesh.seamRings.root = {
+      indices: armRings[0],
+      center: computeRingCenter(mesh, armRings[0]),
+      normal: [0, 0, -1],
+      color: primary,
+      bone: bone
+    };
+
+    return mesh;
+  }
+
+  function buildEyePartMesh(desc, opts) {
+    var o = opts || {};
+    var p = desc.params;
+    var arch = p.archetype;
+    var brow = p.brow;
+    var pup = p.pupil;
+    var iris = p.iris;
+
+    var browCol = o.browColor || '#78442a'; // warm chestnut-brown eye wrap
+    var irisCol = o.irisColor || iris.hex;
+    var glintCol = '#ffffff';
+    var bone = o.bone || 'head';
+
+    var mesh = createMesh(desc.id);
+    var r = (o.radius !== undefined ? o.radius : arch.r);
+    var zOff = arch.stalk;
+
+    // Optional stalked eye peduncle
+    if (arch.stalk > 0.005) {
+      var stRings = buildSweptTube(mesh, [
+        { pos: [0, 0, 0], rx: r * 0.45, ry: r * 0.45 },
+        { pos: [0, arch.stalk * 0.65, arch.stalk], rx: r * 0.38, ry: r * 0.38 }
+      ], 5, browCol, { capStart: false, capEnd: false, bone: bone });
+      mesh.seamRings.root = {
+        indices: stRings[0],
+        center: computeRingCenter(mesh, stRings[0]),
+        normal: [0, 0, -1],
+        color: browCol,
+        bone: bone
+      };
+    }
+
+    // 1. Warm chestnut-brown almond brow/eyelid wrap sitting flush on the skull
+    var browRings = buildFacetedEllipsoid(
+      mesh,
+      [0, 0, zOff - brow.depth * 0.35],
+      r * arch.stretchX * brow.browR,
+      r * arch.stretchY * (brow.browR * 0.78),
+      brow.depth * 1.15,
+      3, 6, browCol, { bone: bone, zone: 'eye_brow' }
+    );
+
+    // 2. Dark glossy cornea / eyeball
+    buildFacetedEllipsoid(
+      mesh,
+      [0.004, -0.002, zOff + brow.depth * 0.32],
+      r * arch.stretchX * 0.88,
+      r * arch.stretchY * 0.88,
+      r * 0.62,
+      4, 7, irisCol, { bone: bone, zone: 'eye_iris', spec: 0.75, unlit: false }
+    );
+
+    // 3. Crisp bright white catchlight specular facet on the upper-front iris!
+    var gr = r * pup.glint;
+    buildFacetedEllipsoid(
+      mesh,
+      [r * 0.24, r * 0.22, zOff + brow.depth * 0.32 + r * 0.56],
+      gr, gr * 0.95, gr * 0.45,
+      3, 5, glintCol, { bone: bone, zone: 'eye_glint', unlit: true }
+    );
+
+    if (!mesh.seamRings.root) {
+      mesh.seamRings.root = {
+        indices: browRings[0],
+        center: computeRingCenter(mesh, browRings[0]),
+        normal: [0, 0, -1],
+        color: browCol,
+        bone: bone
+      };
+    }
+
+    return mesh;
+  }
+
+  function buildTailPartMesh(desc, opts) {
+    var o = opts || {};
+    var p = desc.params;
+    var arch = p.archetype;
+    var post = p.posture;
+    var coat = p.coating;
+    var lTier = p.lengthTier;
+
+    var primary = o.color || '#4a5d7b';
+    var accent = o.accentColor || o.stripeColor || shadeHex(primary, 0.58);
+    var bone = o.bone || 'tail';
+
+    var mesh = createMesh(desc.id);
+    var len = (o.length !== undefined ? o.length : arch.len * lTier.lenMul);
+    var baseR = arch.baseR * lTier.rMul;
+    var tipR = arch.tipR * lTier.rMul;
+    var segs = len < 0.30 ? 3 : 6;
+    var pitch = post.pitch;
+    if (o.minPitch !== undefined) pitch = Math.max(o.minPitch, pitch);
+    if (o.maxPitch !== undefined) pitch = Math.min(o.maxPitch, pitch);
+    var droop = post.droop;
+    if (o.naturalDroop) droop = Math.min(droop, -0.18);
+
+    var stations = [];
+    for (var i = 0; i <= segs; i++) {
+      var t = i / segs;
+      // Start station 0 slightly embedded forward (+0.05) so tail root is ALWAYS connected inside rump!
+      var x = 0.05 - Math.cos(pitch) * len * t;
+      var y = Math.sin(pitch) * len * t + droop * len * t * t;
+      var z = 0;
+      var r = lerp(baseR, tipR, Math.pow(t, 0.85));
+      if (arch.club === 1 && t > 0.82) r *= 1.45; // lion tuft
+      if (arch.club === 2 && t > 0.78) r *= 1.85; // ankylosaur club
+      stations.push({ pos: [x, y, z], rx: r, ry: r * (coat.ridge ? 1.15 : 0.95) });
+    }
+
+    var tailRings = buildSweptTube(mesh, stations, 6, function (segIdx) {
+      var col = (coat.bands && segIdx % 2 === 1) ? accent : primary;
+      if (coat.key === 'tufted_end' && segIdx === segs - 1) col = accent;
+      return { color: col, zone: 'tail', bone: bone };
+    }, {
+      capStart: false,
+      capEnd: true,
+      bone: bone
+    });
+
+    // Optional thagomizer spikes or caudal flukes
+    if (arch.club === 3) {
+      var tipPos = stations[segs - 1].pos;
+      for (var s = -1; s <= 1; s += 2) {
+        buildFacetedSpike(mesh, tipPos, [-0.4, 0.35, s * 0.85], 0.24, 0.032, 0.026, 4, accent, { bone: bone, zone: 'tail_spike' });
+      }
+    }
+    if (arch.fluke > 0) {
+      var endP = stations[segs].pos;
+      var fDir1 = arch.fluke === 1 ? [-0.6, 0.8, 0] : [-0.4, 0, 0.9];
+      var fDir2 = arch.fluke === 1 ? [-0.6, -0.7, 0] : [-0.4, 0, -0.9];
+      buildFacetedSpike(mesh, endP, fDir1, len * 0.42, 0.04, 0.11, 4, primary, { bone: bone, zone: 'fluke' });
+      buildFacetedSpike(mesh, endP, fDir2, len * 0.38, 0.04, 0.11, 4, primary, { bone: bone, zone: 'fluke' });
+    }
+
+    mesh.seamRings.root = {
+      indices: tailRings[0],
+      center: computeRingCenter(mesh, tailRings[0]),
+      normal: [1, 0, 0],
+      color: primary,
+      bone: bone
+    };
+
+    return mesh;
+  }
+
+  function buildNeckPartMesh(desc, opts) {
+    var o = opts || {};
+    var p = desc.params;
+    var arch = p.archetype;
+    var lTier = p.lengthTier;
+    var thick = p.thickness;
+    var post = p.posture;
+
+    var primary = o.color || '#4d607e';
+    var chestLight = o.chestColor || '#748399';
+    var bone = o.bone || 'neck';
+
+    var mesh = createMesh(desc.id);
+    var len = (o.length !== undefined ? o.length : arch.len * lTier.lenMul);
+    var ang = clamp(arch.ang + post.angOff, o.minAngle !== undefined ? o.minAngle : 0.08, o.maxAngle !== undefined ? o.maxAngle : 1.45);
+    var nRMul = (o.radiusMul !== undefined ? o.radiusMul : thick.rMul);
+    var baseR = arch.baseR * nRMul;
+    var tipR = arch.tipR * nRMul;
+
+    var stations = [];
+    var segs = 5;
+    for (var i = 0; i <= segs; i++) {
+      var t = i / segs;
+      var cX = Math.sin(t * Math.PI) * arch.curve * len;
+      var cY = Math.sin(t * Math.PI) * Math.abs(arch.curve) * 0.4 * len;
+      // Slightly root station 0 inside chest socket so neck base is never detached
+      var d = (i === 0) ? -0.08 : (t * len);
+      var px = Math.cos(ang) * d + cX;
+      var py = Math.sin(ang) * d + cY;
+      var r = lerp(baseR * 1.14, tipR, Math.pow(t, 0.85));
+      var ry = r * (arch.dewlap && t > 0.15 && t < 0.75 ? 1.24 : 1.08);
+      stations.push({ pos: [px, py, 0], rx: r, ry: ry });
+    }
+
+    var nRings = buildSweptTube(mesh, stations, 8, function (segIdx, sideIdx, a) {
+      var sinA = Math.sin(a);
+      if (sinA < -0.40) return { color: lerpHex(primary, chestLight, 0.62), zone: 'throat', bone: bone };
+      if (arch.plated && sinA > 0.45) return { color: shadeHex(primary, 0.80), zone: 'neck_plate', bone: bone };
+      return { color: primary, zone: 'neck', bone: bone };
+    }, { alignSideZ: true, capStart: false, capEnd: true, bone: bone });
+
+    var tipPos = v3Clone(stations[segs].pos);
+    mesh.seamRings.root = {
+      indices: nRings[0],
+      center: computeRingCenter(mesh, nRings[0]),
+      normal: [-Math.cos(ang), -Math.sin(ang), 0],
+      color: primary,
+      bone: bone
+    };
+    mesh.sockets = {
+      head: { pos: tipPos, dir: [1, 0, 0], up: [0, 1, 0], radius: tipR, color: primary, bone: 'head' }
+    };
+    return mesh;
+  }
+
+  function buildEarPartMesh(desc, opts) {
+    var o = opts || {};
+    var p = desc.params;
+    var arch = p.archetype;
+    var sz = p.size;
+    var ang = p.angle;
+    var tint = p.tint;
+
+    var primary = o.color || '#4d607e';
+    var inner = o.chestColor || lerpHex(primary, '#e2c4a8', 0.45);
+    var tipCol = tint.darkTip ? shadeHex(primary, 0.56) : (tint.lightInner ? inner : primary);
+    var bone = o.bone || 'head';
+
+    var mesh = createMesh(desc.id);
+    var len = (o.length !== undefined ? o.length : arch.len * sz.mul);
+    var dir = v3Norm(rotateEulerXYZ(arch.dir, 0, ang.rotY, ang.rotZ));
+    var w = arch.w * sz.mul;
+    var t = arch.t * sz.mul;
+
+    var earRings = buildFacetedSpike(mesh, [0, 0, 0], dir, len, t, w, 5, primary, {
+      tipColor: tipCol,
+      curveDir: [0, arch.droop, 0],
+      curveAmt: Math.abs(arch.droop) * 1.4,
+      segments: arch.key === 'insect_antenna' ? 4 : 3,
+      taperPow: arch.key === 'shrew_rounded' ? 0.52 : 0.86,
+      bone: bone,
+      zone: 'ear'
+    });
+
+    mesh.seamRings.root = {
+      indices: earRings[0],
+      center: computeRingCenter(mesh, earRings[0]),
+      normal: v3Scale(dir, -1),
+      color: primary,
+      bone: bone
+    };
+    return mesh;
+  }
+
+  // ==========================================================================
+  // 6. PUBLIC PART CATALOG API (10,800 PARTS)
+  // ==========================================================================
+  var PartCatalog = {
+    getTotalCount: function () { return TOTAL_PART_COUNT; },
+
+    getCategoryCounts: function () {
+      var out = {};
+      var cats = Object.keys(CATEGORY_META);
+      for (var i = 0; i < cats.length; i++) out[cats[i]] = CATEGORY_META[cats[i]].count;
+      return out;
+    },
+
+    getCategories: function () { return Object.keys(CATEGORY_META); },
+
+    getFeaturedId: function (key) { return FEATURED_PARTS[key] || null; },
+
+    getPartById: function (partId) {
+      if (!partId || typeof partId !== 'string') return null;
+      var m = /^([a-z]+)_(\d+)$/.exec(partId);
+      if (!m) return null;
+      var cat = m[1];
+      var idx = parseInt(m[2], 10) - 1;
+      return decodePartIndex(cat, idx);
+    },
+
+    findPartId: function (category, keyMap) {
+      return encodePartFromKeys(category, keyMap || {});
+    },
+
+    /**
+     * Searches/browses any of the 10,800 parts with category, archetype, text query, and pagination.
+     */
+    searchParts: function (opts) {
+      var o = opts || {};
+      var cats = o.category ? [o.category] : Object.keys(CATEGORY_META);
+      var query = o.query ? String(o.query).toLowerCase() : '';
+      var offset = Math.max(0, o.offset || 0);
+      var limit = Math.max(1, Math.min(200, o.limit || 24));
+
+      var results = [];
+      var matched = 0;
+
+      for (var c = 0; c < cats.length; c++) {
+        var cat = cats[c];
+        var meta = CATEGORY_META[cat];
+        if (!meta) continue;
+        for (var i = 0; i < meta.count; i++) {
+          var desc = decodePartIndex(cat, i);
+          if (o.archetype && desc.params.archetype.key !== o.archetype) continue;
+          if (query && desc.name.toLowerCase().indexOf(query) === -1 && desc.id.indexOf(query) === -1) continue;
+          if (matched >= offset && results.length < limit) {
+            results.push(desc);
+          }
+          matched++;
+          if (!o.countTotal && results.length >= limit) {
+            return { items: results, totalMatched: matched, truncated: true };
+          }
+        }
+      }
+      return { items: results, totalMatched: matched, truncated: false };
+    },
+
+    /**
+     * Instantiates the true 3D low-poly mesh for ANY of the 10,800 part IDs.
+     */
+    buildPartMesh: function (partId, opts) {
+      var desc = this.getPartById(partId);
+      if (!desc) throw new Error('Unknown AnimalModels partId: ' + partId);
+      switch (desc.category) {
+        case 'body': return buildBodyPartMesh(desc, opts);
+        case 'neck': return buildNeckPartMesh(desc, opts);
+        case 'head': return buildHeadPartMesh(desc, opts);
+        case 'ear':  return buildEarPartMesh(desc, opts);
+        case 'horn': return buildHornPartMesh(desc, opts);
+        case 'leg':  return buildLegPartMesh(desc, opts);
+        case 'arm':  return buildArmPartMesh(desc, opts);
+        case 'eye':  return buildEyePartMesh(desc, opts);
+        case 'tail': return buildTailPartMesh(desc, opts);
+        default: throw new Error('Unsupported part category: ' + desc.category);
+      }
+    }
+  };
+
+  // ==========================================================================
+  // 7. SPORE CREATURE BUILDER (MODULAR ASSEMBLY + AUTO GAP FILLING)
+  // ==========================================================================
+  function SporeCreatureBuilder(name, palette) {
+    this.name = name || 'Custom Spore Creature';
+    this.palette = Object.assign({
+      primary:   '#4d607e',
+      secondary: '#8d98a8',
+      chest:     '#748399',
+      stripe:    '#2a344d',
+      crown:     '#915538',
+      brow:      '#78442a',
+      horn:      '#ebe2c8',
+      hoof:      '#3a2a22',
+      eye:       '#121726'
+    }, palette || {});
+    this.specs = [];
+    this.buildQueue = [];
+    this.gapFillerOpts = { embedDepth: 0.032, subdivisions: 2, muscleBulge: 0.022 };
+    this.creatureMode = 'land'; // 'land' | 'fish' | 'insect' | 'cell' | 'pre_animal'
+    this.legMode = 'quadruped'; // 'quadruped' | 'biped' | 'insect6' | 'arachnid8' | 'none'
+    this.sizeScale = 1.0;
+    this.stage = null;
+  }
+
+  SporeCreatureBuilder.prototype.setMeta = function (meta) {
+    if (!meta) return this;
+    if (meta.creatureMode) this.creatureMode = meta.creatureMode;
+    if (meta.legMode) this.legMode = meta.legMode;
+    if (meta.sizeScale !== undefined) this.sizeScale = meta.sizeScale;
+    if (meta.stage !== undefined) this.stage = meta.stage;
+    return this;
+  };
+
+  SporeCreatureBuilder.prototype.setPalette = function (pal) {
+    this.palette = Object.assign({}, this.palette, pal || {});
+    return this;
+  };
+
+  SporeCreatureBuilder.prototype.setGapFillerOptions = function (opts) {
+    this.gapFillerOpts = Object.assign({}, this.gapFillerOpts, opts || {});
+    return this;
+  };
+
+  /**
+   * Adds any part from the 10,800-part catalog, snapped to a parent socket or explicit 3D position.
+   */
+  SporeCreatureBuilder.prototype.addPart = function (cfg) {
+    var spec = Object.assign({
+      instanceKey: 'part_' + this.buildQueue.length,
+      partId: FEATURED_PARTS.ref_body,
+      parentKey: null,
+      socket: null,
+      offset: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      symmetry: 'single', // 'single' | 'bilateral'
+      seamFlare: 1.24,
+      seamSubdivisions: 2,
+      seamBulge: 0.02,
+      noGapFill: false,
+      opts: {}
+    }, cfg || {});
+    this.specs.push(spec);
+    this.buildQueue.push({ kind: 'catalog', spec: spec });
+    return this;
+  };
+
+  /**
+   * Allows registering a sculpted bespoke sub-mesh (e.g. exact silhouette overrides)
+   * that still participates in sockets & GapFiller seam bridging!
+   */
+  SporeCreatureBuilder.prototype.addCustomMeshPart = function (cfg) {
+    this.buildQueue.push({ kind: 'custom', cfg: cfg });
+    return this;
+  };
+
+  SporeCreatureBuilder.prototype.build = function () {
+    var assembled = [];
+    var byKey = {};
+    var pal = this.palette;
+
+    // 1. Instantiate all catalog & custom parts strictly in registration hierarchy order!
+    for (var qi = 0; qi < this.buildQueue.length; qi++) {
+      var item = this.buildQueue[qi];
+
+      if (item.kind === 'custom') {
+        var cb = item.cfg;
+        var cMesh = cb.build(pal, byKey);
+        var cInst = {
+          instanceKey: cb.instanceKey,
+          partId: cb.partId || 'custom_sculpt',
+          label: cb.label || cb.instanceKey,
+          category: cb.category || 'body',
+          parentKey: cb.parentKey || null,
+          mesh: cMesh,
+          primaryColor: cb.primaryColor || pal.primary,
+          seamFlare: cb.seamFlare !== undefined ? cb.seamFlare : 1.24,
+          seamEmbed: cb.seamEmbed,
+          seamSubdivisions: cb.seamSubdivisions !== undefined ? cb.seamSubdivisions : 2,
+          seamBulge: cb.seamBulge !== undefined ? cb.seamBulge : 0.02,
+          seamColor: cb.seamColor,
+          seamBone: cb.seamBone || 'body',
+          noGapFill: !!cb.noGapFill
+        };
+        assembled.push(cInst);
+        byKey[cInst.instanceKey] = cInst;
+        continue;
+      }
+
+      var sp = item.spec;
+      var desc = PartCatalog.getPartById(sp.partId);
+      if (!desc) continue;
+
+      var sides = (sp.symmetry === 'bilateral') ? ['L', 'R'] : ['C'];
+      for (var si = 0; si < sides.length; si++) {
+        var side = sides[si];
+        var isRight = (side === 'R');
+        // Parts are authored protruding toward +Z (Right); mirror across Z for Left (-Z) side!
+        var mirrorZ = (sp.symmetry === 'bilateral') ? !isRight : !!sp.mirrorZ;
+
+        // Build part mesh with palette defaults
+        var pOpts = Object.assign({
+          color: pal.primary,
+          secondaryColor: pal.secondary,
+          chestColor: pal.chest,
+          stripeColor: pal.stripe,
+          accentColor: pal.stripe,
+          crownColor: pal.crown,
+          browColor: pal.brow,
+          hoofColor: pal.hoof,
+          clawColor: pal.hoof,
+          irisColor: pal.eye
+        }, sp.opts || {});
+
+        if (desc.category === 'horn' && !desc.params.archetype.dorsal && !(sp.opts && sp.opts.color)) {
+          pOpts.color = pal.horn;
+        }
+        if (sp.bone) {
+          pOpts.bone = sp.bone;
+        } else if (sp.parentKey === 'head') {
+          // Rigidly inherit head bone so horns, ears, and eyes NEVER detach or float when head moves!
+          pOpts.bone = 'head';
+        } else if (sp.parentKey === 'neck') {
+          pOpts.bone = (desc.category === 'head') ? 'head' : 'neck';
+        } else if (desc.category === 'leg' && sp.symmetry === 'bilateral') {
+          var isHind = sp.socket === 'hip' || desc.params.archetype.kind === 'hind';
+          pOpts.bone = isHind ? (isRight ? 'leg_br' : 'leg_bl') : (isRight ? 'leg_fr' : 'leg_fl');
+        } else if (desc.category === 'arm' && sp.symmetry === 'bilateral') {
+          pOpts.bone = isRight ? 'arm_r' : 'arm_l';
+        } else if (desc.category === 'neck') {
+          pOpts.bone = 'neck';
+        } else if (desc.category === 'ear') {
+          pOpts.bone = 'head';
+        }
+
+        var mesh = PartCatalog.buildPartMesh(sp.partId, pOpts);
+
+        // Resolve socket anchor from parent if specified
+        var anchor = [0, 0, 0];
+        var sockName = sp.socket;
+        if (sockName && sp.symmetry === 'bilateral') {
+          sockName = sockName + (isRight ? 'R' : 'L');
+        }
+        var parentInst = sp.parentKey ? byKey[sp.parentKey] : null;
+        if (parentInst && sockName && parentInst.mesh.sockets[sockName]) {
+          anchor = v3Clone(parentInst.mesh.sockets[sockName].pos);
+        } else if (parentInst && sp.socket && parentInst.mesh.sockets[sp.socket]) {
+          anchor = v3Clone(parentInst.mesh.sockets[sp.socket].pos);
+        }
+
+        var off = sp.offset || [0, 0, 0];
+        var finalOff = [
+          anchor[0] + off[0],
+          anchor[1] + off[1],
+          anchor[2] + (mirrorZ ? -off[2] : off[2])
+        ];
+        // transformMesh mirrors Z at the end when mirrorZ=true, so pass pre-mirrored offset Z
+        var preOff = [finalOff[0], finalOff[1], mirrorZ ? -finalOff[2] : finalOff[2]];
+        transformMesh(mesh, preOff, sp.rotation, sp.scale, mirrorZ);
+
+        var instKey = sp.symmetry === 'bilateral' ? (sp.instanceKey + '_' + side) : sp.instanceKey;
+        var inst = {
+          instanceKey: instKey,
+          partId: sp.partId,
+          label: desc.name + (sp.symmetry === 'bilateral' ? (' (' + side + ')') : ''),
+          category: desc.category,
+          parentKey: sp.parentKey,
+          mesh: mesh,
+          primaryColor: pOpts.color,
+          seamFlare: sp.seamFlare,
+          seamEmbed: sp.seamEmbed,
+          seamSubdivisions: sp.seamSubdivisions,
+          seamBulge: sp.seamBulge,
+          seamColor: sp.seamColor,
+          seamBone: pOpts.bone || sp.seamBone,
+          noGapFill: !!sp.noGapFill
+        };
+        assembled.push(inst);
+        byKey[instKey] = inst;
+      }
+    }
+
+    // 3. Combine all part meshes into one unified 3D creature mesh
+    var combined = createMesh(this.name);
+    for (var k = 0; k < assembled.length; k++) {
+      mergeMeshInto(combined, assembled[k].mesh, assembled[k].instanceKey);
+    }
+
+    // 4. Run the Geometric 3D Seam & Gap Filler across every parent->child connection!
+    var seamReport = GapFiller.fillAllGaps(combined, assembled, this.gapFillerOpts);
+
+    // 4.5 Apply uniform sizeScale if requested
+    var scU = this.sizeScale || 1.0;
+    if (Math.abs(scU - 1.0) > 1e-4) {
+      for (var vs = 0; vs < combined.vertices.length; vs++) {
+        combined.vertices[vs][0] *= scU;
+        combined.vertices[vs][1] *= scU;
+        combined.vertices[vs][2] *= scU;
+      }
+      for (var ak = 0; ak < assembled.length; ak++) {
+        var socks = assembled[ak].mesh.sockets || {};
+        var skeys = Object.keys(socks);
+        for (var si2 = 0; si2 < skeys.length; si2++) {
+          var sp2 = socks[skeys[si2]].pos;
+          sp2[0] *= scU; sp2[1] *= scU; sp2[2] *= scU;
+        }
+      }
+    }
+
+    // 5. Foot-first zero-levitation auto-grounding!
+    // Never let a drooping tail, long wingtip, or dangling tusk lift the creature's feet into midair!
+    var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    var minFootY = Infinity;
+    var minBodyY = Infinity;
+    var hasLegs = false;
+    var hasArms = false;
+    for (var fi = 0; fi < combined.faces.length; fi++) {
+      var fB = combined.faces[fi].bone;
+      if (fB === 'leg_fl' || fB === 'leg_fr' || fB === 'leg_bl' || fB === 'leg_br') {
+        hasLegs = true;
+        var yA = combined.vertices[combined.faces[fi].a][1];
+        var yB = combined.vertices[combined.faces[fi].b][1];
+        var yC = combined.vertices[combined.faces[fi].c][1];
+        if (yA < minFootY) minFootY = yA;
+        if (yB < minFootY) minFootY = yB;
+        if (yC < minFootY) minFootY = yC;
+      } else if (fB === 'arm_l' || fB === 'arm_r') {
+        hasArms = true;
+      } else if (fB === 'body') {
+        var ybA = combined.vertices[combined.faces[fi].a][1];
+        if (ybA < minBodyY) minBodyY = ybA;
+      }
+    }
+
+    for (var vi = 0; vi < combined.vertices.length; vi++) {
+      var pt = combined.vertices[vi];
+      if (pt[0] < minX) minX = pt[0]; if (pt[0] > maxX) maxX = pt[0];
+      if (pt[1] < minY) minY = pt[1]; if (pt[1] > maxY) maxY = pt[1];
+      if (pt[2] < minZ) minZ = pt[2]; if (pt[2] > maxZ) maxZ = pt[2];
+    }
+
+    var isAquatic = (this.creatureMode === 'fish' || this.creatureMode === 'cell' || this.creatureMode === 'pre_animal');
+    var groundShiftY = 0;
+    if (isAquatic) {
+      // Fish & cells hover gracefully slightly above the floor plane
+      groundShiftY = isFinite(minY) ? (minY - 0.36 * scU) : 0;
+    } else if (hasLegs && isFinite(minFootY)) {
+      groundShiftY = minFootY;
+    } else if (isFinite(minBodyY)) {
+      groundShiftY = minBodyY;
+    } else if (isFinite(minY)) {
+      groundShiftY = minY;
+    }
+
+    if (Math.abs(groundShiftY) > 1e-4) {
+      for (var vj = 0; vj < combined.vertices.length; vj++) {
+        combined.vertices[vj][1] -= groundShiftY;
+      }
+      maxY -= groundShiftY;
+      minY -= groundShiftY;
+    }
+
+    // Prevent long drooping tails/wings on land animals from poking beneath the ground plane
+    if (!isAquatic) {
+      for (var fi2 = 0; fi2 < combined.faces.length; fi2++) {
+        var fb2 = combined.faces[fi2].bone;
+        if (fb2 === 'tail' || fb2 === 'arm_l' || fb2 === 'arm_r') {
+          var idxs = [combined.faces[fi2].a, combined.faces[fi2].b, combined.faces[fi2].c];
+          for (var ii = 0; ii < 3; ii++) {
+            if (combined.vertices[idxs[ii]][1] < 0.02) combined.vertices[idxs[ii]][1] = 0.02;
+          }
+        }
+      }
+      minY = Math.max(0, minY);
+    }
+
+    // Compute exact anatomical bone pivot anchors from torso/neck/head sockets!
+    var torsoInst = byKey.torso || assembled[0];
+    var neckInst = byKey.neck || null;
+    var ts = (torsoInst && torsoInst.mesh && torsoInst.mesh.sockets) ? torsoInst.mesh.sockets : {};
+    var ns = (neckInst && neckInst.mesh && neckInst.mesh.sockets) ? neckInst.mesh.sockets : {};
+    function shiftedSock(sockObj, fallback) {
+      if (sockObj && sockObj.pos) {
+        return [sockObj.pos[0], sockObj.pos[1] - groundShiftY, sockObj.pos[2]];
+      }
+      return fallback;
+    }
+
+    var shL = shiftedSock(ts.shoulderL, [maxX * 0.34, Math.max(0.25, maxY * 0.46), -0.16 * scU]);
+    var shR = shiftedSock(ts.shoulderR, [maxX * 0.34, Math.max(0.25, maxY * 0.46),  0.16 * scU]);
+    var hpL = shiftedSock(ts.hipL,      [minX * 0.62, Math.max(0.25, maxY * 0.46), -0.17 * scU]);
+    var hpR = shiftedSock(ts.hipR,      [minX * 0.62, Math.max(0.25, maxY * 0.46),  0.17 * scU]);
+    var hdP = shiftedSock(ns.head || ts.head, [maxX * 0.56, maxY * 0.85, 0.00]);
+    var tlP = shiftedSock(ts.tail,      [minX * 0.86, maxY * 0.52, 0.00]);
+    var nkP = shiftedSock(ts.neck,      [lerp(shL[0], hdP[0], 0.14), shL[1] + 0.28 * scU, 0]);
+
+    var pivots = {
+      body:   [(shL[0] + hpL[0]) * 0.5, (shL[1] + hpL[1]) * 0.5 + 0.14 * scU, 0],
+      neck:   nkP,
+      head:   hdP,
+      tail:   tlP,
+      leg_fl: shL,
+      leg_fr: shR,
+      leg_bl: hpL,
+      leg_br: hpR,
+      arm_l:  shiftedSock(ts.armL, [shL[0], shL[1] + 0.12 * scU, shL[2] - 0.08 * scU]),
+      arm_r:  shiftedSock(ts.armR, [shR[0], shR[1] + 0.12 * scU, shR[2] + 0.08 * scU]),
+      snout:  [hdP[0] + 0.48 * scU, hdP[1] - 0.05 * scU, 0],
+      hornTip:[hdP[0] + 0.86 * scU, hdP[1] + 0.04 * scU, 0]
+    };
+
+    var heightSpan = Math.max(0.1, maxY - minY);
+    var isSmall = !isAquatic && (heightSpan <= 1.38 || scU <= 0.72 || this.creatureMode === 'insect');
+    var hasWings = false;
+    for (var wi = 0; wi < assembled.length; wi++) {
+      var wDesc = PartCatalog.getPartById(assembled[wi].partId);
+      if (wDesc && wDesc.category === 'arm' && wDesc.params && wDesc.params.archetype && wDesc.params.archetype.isWing) {
+        hasWings = true;
+        break;
+      }
+    }
+    var tooBigToFlap = (scU > 1.15 || heightSpan > 2.45);
+    var flightMode = !hasWings ? 'none' : (tooBigToFlap ? 'glide' : 'fly');
+
+    var model = {
+      name: this.name,
+      creatureMode: this.creatureMode,
+      legMode: this.legMode,
+      stage: this.stage,
+      sizeScale: scU,
+      hasLegs: hasLegs,
+      hasArms: hasArms,
+      hasWings: hasWings,
+      flightMode: flightMode,
+      canFly: flightMode === 'fly',
+      canGlide: flightMode === 'glide' || flightMode === 'fly',
+      isSmall: isSmall,
+      canBurrow: isSmall && !isAquatic,
+      palette: Object.assign({}, pal),
+      parts: assembled.map(function (a) {
+        return {
+          instanceKey: a.instanceKey,
+          partId: a.partId,
+          label: a.label,
+          category: a.category,
+          parentKey: a.parentKey,
+          vertexCount: a.mesh.vertices.length,
+          faceCount: a.mesh.faces.length
+        };
+      }),
+      specs: this.specs.slice(),
+      mesh: combined,
+      seamReport: seamReport,
+      pivots: pivots,
+      bounds: {
+        min: [minX, minY, minZ],
+        max: [maxX, maxY, maxZ],
+        size: [maxX - minX, maxY - minY, maxZ - minZ],
+        center: [(minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5]
+      },
+      render: function (ctx, renderOpts) {
+        return AnimalRenderer.renderCreatureToCanvas(ctx, model, renderOpts);
+      },
+      toOBJ: function () {
+        return exportMeshToOBJ(model.mesh, model.name);
+      }
+    };
+
+    return model;
+  };
+
+  // ==========================================================================
+  // 8. PERFECT REPLICATION OF THE REFERENCE CREATURE ("Azure Spire-Strider")
+  // ==========================================================================
+  /**
+   * Builds a high-fidelity 3D low-poly replication of the uploaded creature:
+   *  - Tall, slender sloping-back slate-blue ungulate (high withers, lower rump)
+   *  - Continuous sculpted chest -> long forward-sloping neck with pale throat edge
+   *  - Angular deer/okapi skull with warm chestnut-copper crown cap & nasal crest
+   *  - Twin razor-thin straight pale-ivory needle horns projecting forward from the nose
+   *  - Warm brown almond brow wraps, large dark obsidian eyes, crisp white catchlights
+   *  - Prominent slate-blue conical dorsal spike on the withers + paired smaller shoulder ridge
+   *  - 3 dark charcoal dorsal spinelets along the mid-back ridge
+   *  - Pale frosty silver-grey faceted saddle patch across the croup + small hip accent
+   *  - Short stubby tucked slate-blue tail
+   *  - 4 tall slender legs (straight forelegs, curved hock hindlegs) with crisp dark-navy
+   *    okapi horizontal stripes & dark espresso cloven hooves
+   *  - Every joint (head->neck, forelegs->shoulders, hindlegs->hips, spikes->withers,
+   *    horns->snout, tail->rump) seamlessly welded by GapFiller!
+   */
+  function buildReferenceCreature(customPalette) {
+    var pal = Object.assign({
+      primary:    '#4b5e7c',  // Signature dusty slate-blue coat
+      primaryLit: '#5a6e8e',  // Sunlit slate-blue
+      primaryDk:  '#3a4a66',  // Shaded slate-blue belly/cheeks
+      chest:      '#7d8897',  // Cool pale grey-blue throat/chest front strip
+      saddle:     '#8e98a6',  // Pale frosty silver-grey croup/lower-back saddle patch
+      stripe:     '#2a354d',  // Deep navy-indigo okapi leg bands
+      crown:      '#94583b',  // Warm chestnut / terracotta cranial cap & nasal crest
+      brow:       '#7a462d',  // Warm dark chestnut eye-wrap / brow patch
+      horn:       '#ebe2c7',  // Pale cream-ivory forward needle horns
+      hornTip:    '#f7f1de',  // Bright ivory needle tips
+      spinelet:   '#2c384e',  // Dark slate-charcoal mid-back spinelets
+      hoof:       '#3c2c23',  // Dark espresso-brown cloven hooves
+      muzzleLip:  '#8f7f82',  // Subtle pale dusty-rose/grey snout tip
+      eye:        '#121726'   // Glossy dark obsidian iris
+    }, customPalette || {});
+
+    var builder = new SporeCreatureBuilder('Azure Spire-Strider', pal);
+    builder.setGapFillerOptions({ embedDepth: 0.026, subdivisions: 2, muscleBulge: 0.018 });
+
+    // --- 1. CORE SCULPTED BODY + CONTINUOUS NECK (using ref_body part lineage) ---
+    builder.addCustomMeshPart({
+      instanceKey: 'torso',
+      partId: FEATURED_PARTS.ref_body,
+      label: 'Sloping Ungulate Torso & Long Neck',
+      category: 'body',
+      primaryColor: pal.primary,
+      noGapFill: true,
+      build: function (p) {
+        var mesh = createMesh('ref_torso');
+
+        // Sculpted sloping-back ungulate torso (rump x=-0.66 -> withers/chest x=+0.48)
+        // Tall proud withers & deep chest sloping smoothly down to rounded croup!
+        var torsoStations = [
+          { pos: [-0.66, 1.32, 0], rx: 0.145, ry: 0.175 }, // rear rump tip
+          { pos: [-0.52, 1.36, 0], rx: 0.228, ry: 0.240 }, // croup / hip peak (pale grey saddle!)
+          { pos: [-0.28, 1.39, 0], rx: 0.232, ry: 0.238 }, // pelvis / saddle mid
+          { pos: [-0.04, 1.43, 0], rx: 0.225, ry: 0.250 }, // lumbar / saddle front
+          { pos: [ 0.18, 1.48, 0], rx: 0.246, ry: 0.298 }, // thorax / withers rise
+          { pos: [ 0.37, 1.48, 0], rx: 0.264, ry: 0.344 }, // deep broad chest / shoulders
+          { pos: [ 0.51, 1.42, 0], rx: 0.212, ry: 0.278 }, // front brisket
+          { pos: [ 0.59, 1.38, 0], rx: 0.118, ry: 0.150 }  // chest point
+        ];
+
+        function ungulateCrossSection(ang, ca, sa, u, v) {
+          var uu = u, vv = v;
+          // Slightly laterally compressed ungulate ribcage with crisp low-poly ridge
+          if (sa > 0.35) {
+            uu *= 0.85;
+            vv *= 1.04;
+          } else if (sa < -0.35) {
+            uu *= 0.80;
+            vv *= 1.08;
+          }
+          return [uu, vv];
+        }
+
+        var tRings = buildSweptTube(mesh, torsoStations, 8, function (segIdx, sideIdx, ang) {
+          var sinA = Math.sin(ang); // +1 dorsal top, -1 ventral belly
+          var cosA = Math.cos(ang);
+          // Frosty pale silver-grey faceted saddle patch across lower back & croup (segments 0..2, dorsal/upper flank)
+          if (segIdx >= 0 && segIdx <= 2 && sinA > 0.10) {
+            return { color: p.saddle, zone: 'saddle', bone: 'body' };
+          }
+          // Signature crisp light-grey triangular hip accent facet on the outer flank right below the saddle!
+          if (segIdx === 1 && Math.abs(cosA) > 0.72 && sinA <= 0.10 && sinA > -0.40) {
+            return { color: lerpHex(p.primary, p.saddle, 0.50), zone: 'hip_accent', bone: 'body' };
+          }
+          // Sunlit cool-grey brisket front strip
+          if (segIdx >= 5 && sinA < -0.15) {
+            return { color: lerpHex(p.primary, p.chest, 0.55), zone: 'brisket', bone: 'body' };
+          }
+          if (sinA < -0.58) {
+            return { color: p.primaryDk, zone: 'belly', bone: 'body' };
+          }
+          return { color: p.primary, zone: 'primary', bone: 'body' };
+        }, {
+          alignSideZ: true,
+          profileFn: ungulateCrossSection,
+          capStart: true,
+          capEnd: true,
+          bone: 'body'
+        });
+
+        // Continuous sculpted thick, proud sloping ungulate neck flowing organically out of the deep chest!
+        var neckStations = [
+          { pos: [0.30, 1.46, 0], rx: 0.238, ry: 0.305 }, // deeply rooted inside broad chest/withers
+          { pos: [0.42, 1.66, 0], rx: 0.205, ry: 0.258 }, // strong muscular lower neck
+          { pos: [0.51, 1.88, 0], rx: 0.168, ry: 0.208 }, // mid-lower neck
+          { pos: [0.59, 2.08, 0], rx: 0.142, ry: 0.172 }, // mid-upper neck
+          { pos: [0.66, 2.25, 0], rx: 0.122, ry: 0.146 }, // upper neck / throatlatch
+          { pos: [0.71, 2.34, 0], rx: 0.106, ry: 0.126 }  // atlas / poll joint
+        ];
+
+        var nRings = buildSweptTube(mesh, neckStations, 8, function (segIdx, sideIdx, ang) {
+          var sinA = Math.sin(ang); // -1 faces forward-down throat/chest edge!
+          // Crisp pale cool-grey throat highlight stripe running smoothly down the front of the neck
+          if (sinA < -0.40) {
+            return { color: lerpHex(p.primary, p.chest, 0.72), zone: 'throat', bone: 'neck' };
+          }
+          return { color: p.primary, zone: 'neck', bone: 'neck' };
+        }, {
+          alignSideZ: true,
+          capStart: false,
+          capEnd: true,
+          bone: 'neck'
+        });
+
+        mesh.seamRings.root = {
+          indices: tRings[3],
+          center: computeRingCenter(mesh, tRings[3]),
+          normal: [0, 1, 0],
+          color: p.primary,
+          bone: 'body'
+        };
+
+        // Exact anatomical sockets for every modular part
+        mesh.sockets = {
+          head:        { pos: [0.71, 2.34, 0],   dir: [1, -0.10, 0], radius: 0.12, color: p.primary, bone: 'head' },
+          shoulderL:   { pos: [0.34, 1.24, -0.155], dir: [0, -1, 0], radius: 0.14, color: p.primary, bone: 'leg_fl' },
+          shoulderR:   { pos: [0.34, 1.24,  0.155], dir: [0, -1, 0], radius: 0.14, color: p.primary, bone: 'leg_fr' },
+          hipL:        { pos: [-0.44, 1.24, -0.165], dir: [0, -1, 0], radius: 0.17, color: p.primary, bone: 'leg_bl' },
+          hipR:        { pos: [-0.44, 1.24,  0.165], dir: [0, -1, 0], radius: 0.17, color: p.primary, bone: 'leg_br' },
+          withersMain: { pos: [0.16, 1.76, -0.02], dir: [-0.26, 0.96, 0], radius: 0.09, color: p.primary, bone: 'body' },
+          withersAlt:  { pos: [0.27, 1.81,  0.04], dir: [-0.15, 0.98, 0], radius: 0.06, color: p.primary, bone: 'body' },
+          spine1:      { pos: [0.00, 1.66, 0],   dir: [-0.10, 0.99, 0], radius: 0.03, color: p.spinelet, bone: 'body' },
+          spine2:      { pos: [-0.08, 1.63, 0],  dir: [-0.10, 0.99, 0], radius: 0.03, color: p.spinelet, bone: 'body' },
+          spine3:      { pos: [-0.16, 1.60, 0],  dir: [-0.10, 0.99, 0], radius: 0.03, color: p.spinelet, bone: 'body' },
+          tail:        { pos: [-0.66, 1.38, 0],  dir: [-0.68, -0.73, 0], radius: 0.05, color: p.primary, bone: 'tail' }
+        };
+
+        return mesh;
+      }
+    });
+
+    // --- 2. HEAD WITH COPPER-BROWN CROWN CAP & ANGULAR SLATE MUZZLE ---
+    builder.addCustomMeshPart({
+      instanceKey: 'head',
+      partId: FEATURED_PARTS.ref_head,
+      label: 'Angular Ungulate Head (Copper Crown Cap)',
+      category: 'head',
+      parentKey: 'torso',
+      primaryColor: pal.primary,
+      seamFlare: 1.22,
+      seamSubdivisions: 2,
+      seamBulge: 0.015,
+      seamBone: 'head',
+      build: function (p, byKey) {
+        var mesh = createMesh('ref_head');
+        var sock = byKey.torso.mesh.sockets.head.pos;
+
+        // Chunky angular faceted deer/okapi skull with tall copper-brown cranial dome sloping smoothly to snout!
+        var hStations = [
+          { pos: [-0.11, -0.02, 0], rx: 0.112, ry: 0.138 }, // rear occiput (slate-blue poll)
+          { pos: [ 0.03,  0.045, 0], rx: 0.140, ry: 0.164 }, // tall copper crown peak
+          { pos: [ 0.18,  0.025, 0], rx: 0.132, ry: 0.144 }, // orbital brow / eye line
+          { pos: [ 0.34, -0.022, 0], rx: 0.096, ry: 0.108 }, // sloping nasal bridge
+          { pos: [ 0.48, -0.050, 0], rx: 0.078, ry: 0.084 }, // front muzzle
+          { pos: [ 0.54, -0.062, 0], rx: 0.054, ry: 0.060 }  // blunt squared snout tip
+        ];
+
+        function headProfile(ang, ca, sa, u, v) {
+          var uu = u, vv = v;
+          if (sa > 0.25) {
+            uu *= 0.82;
+            vv *= 1.08;
+          } else if (sa < -0.35) {
+            uu *= 0.86;
+            vv *= 0.94;
+          }
+          return [uu, vv];
+        }
+
+        var hRings = buildSweptTube(mesh, hStations, 8, function (segIdx, sideIdx, ang) {
+          var sinA = Math.sin(ang); // +1 TOP (crown & nasal bridge), -1 chin/jaw!
+          // Leave rear occiput bevel (segIdx === 0) cool slate-blue just like the reference image!
+          if (segIdx === 0) {
+            return { color: p.primary, zone: 'occiput', bone: 'head' };
+          }
+          // Warm copper-chestnut crown cap running across the top of the skull & all the way down the nose bridge!
+          if (segIdx >= 1 && segIdx <= 4 && sinA > 0.12) {
+            return { color: p.crown, zone: 'crown_cap', bone: 'head' };
+          }
+          // Subtle pale dusty-rose/grey lip trim at very front of snout
+          if (segIdx === 4 && sinA > -0.25 && sinA <= 0.12) {
+            return { color: lerpHex(p.primaryDk, p.muzzleLip, 0.36), zone: 'snout_tip', bone: 'head' };
+          }
+          // Slate-blue cheeks & muzzle
+          return { color: segIdx >= 2 ? p.primaryDk : p.primary, zone: 'cheek', bone: 'head' };
+        }, {
+          alignSideZ: true,
+          profileFn: headProfile,
+          capStart: false,
+          capEnd: true,
+          bone: 'head'
+        });
+
+        mesh.seamRings.root = {
+          indices: hRings[0],
+          center: computeRingCenter(mesh, hRings[0]),
+          normal: [-0.95, -0.32, 0],
+          color: p.primary,
+          bone: 'head'
+        };
+
+        // Sockets on the head: snug lateral eyes + parallel twin forward ivory nasal needle horns!
+        mesh.sockets = {
+          eyeL:  { pos: [0.09, 0.022, -0.118], dir: [0.06, 0.0, -0.99], radius: 0.042, color: p.brow, bone: 'head' },
+          eyeR:  { pos: [0.09, 0.022,  0.118], dir: [0.06, 0.0,  0.99], radius: 0.042, color: p.brow, bone: 'head' },
+          hornL: { pos: [0.40, -0.005, -0.072], dir: [0.98, 0.12, -0.04], radius: 0.020, color: p.crown, bone: 'head' },
+          hornR: { pos: [0.40, -0.005,  0.072], dir: [0.98, 0.12,  0.04], radius: 0.020, color: p.crown, bone: 'head' }
+        };
+
+        transformMesh(mesh, sock, [0, 0, -0.04], [1, 1, 1], false);
+        return mesh;
+      }
+    });
+
+    // --- 3. TWIN FORWARD-POINTING IVORY NEEDLE HORNS (Part Catalog) ---
+    // Wide ~64-deg forward V-fork of slender pale-ivory needle horns matching the reference creature!
+    builder.addPart({
+      instanceKey: 'nasal_horns',
+      partId: FEATURED_PARTS.ref_horns,
+      parentKey: 'head',
+      socket: 'horn',
+      symmetry: 'bilateral',
+      offset: [-0.01, 0.008, 0.0],
+      rotation: [0, -0.48, -0.06],
+      scale: [1.14, 0.82, 0.82],
+      seamFlare: 1.26,
+      seamEmbed: 0.014,
+      seamSubdivisions: 1,
+      seamBulge: 0.004,
+      seamColor: pal.crown,
+      bone: 'head',
+      opts: {
+        color: pal.horn,
+        tipColor: pal.hornTip,
+        length: 0.60,
+        baseRadius: 0.017
+      }
+    });
+
+    // --- 4. EXPRESSIVE EYES WITH WARM BROWN BROW WRAP & WHITE CATCHLIGHT ---
+    builder.addPart({
+      instanceKey: 'eyes',
+      partId: FEATURED_PARTS.ref_eye,
+      parentKey: 'head',
+      socket: 'eye',
+      symmetry: 'bilateral',
+      offset: [0.02, 0.008, 0.010],
+      rotation: [0, 0, 0],
+      scale: [1.08, 0.96, 0.72],
+      noGapFill: true, // seated cleanly on exterior orbital skull socket
+      bone: 'head',
+      opts: {
+        browColor: pal.brow,
+        irisColor: pal.eye,
+        radius: 0.042
+      }
+    });
+
+    // --- 5. WITHERS DORSAL SPIKES (Primary + Secondary Shoulder Fin Spikes) ---
+    builder.addPart({
+      instanceKey: 'withers_spike_main',
+      partId: FEATURED_PARTS.ref_withers_spike,
+      parentKey: 'torso',
+      socket: 'withersMain',
+      symmetry: 'single',
+      offset: [0.0, -0.055, 0.0],
+      rotation: [0, 0, 0.05],
+      scale: [1.14, 1.10, 0.88],
+      seamFlare: 1.48,
+      seamEmbed: 0.026,
+      seamSubdivisions: 2,
+      seamBulge: 0.016,
+      seamColor: pal.primary,
+      bone: 'body',
+      opts: {
+        color: pal.primary,
+        tipColor: pal.primaryDk,
+        length: 0.30,
+        baseRadius: 0.082
+      }
+    });
+
+    builder.addPart({
+      instanceKey: 'withers_spike_front',
+      partId: FEATURED_PARTS.ref_withers_spike,
+      parentKey: 'torso',
+      socket: 'withersAlt',
+      symmetry: 'single',
+      offset: [0.0, -0.045, 0.0],
+      rotation: [0, 0, -0.05],
+      scale: [0.78, 0.78, 0.72],
+      seamFlare: 1.42,
+      seamEmbed: 0.022,
+      seamSubdivisions: 1,
+      seamBulge: 0.010,
+      seamColor: pal.primary,
+      bone: 'body',
+      opts: {
+        color: pal.primary,
+        tipColor: pal.primaryDk,
+        length: 0.21,
+        baseRadius: 0.060
+      }
+    });
+
+    // --- 6. THREE SMALL DARK MID-BACK SPINELETS (Behind Withers Spike) ---
+    var spineSockets = ['spine1', 'spine2', 'spine3'];
+    for (var spIdx = 0; spIdx < spineSockets.length; spIdx++) {
+      builder.addPart({
+        instanceKey: 'spine_stud_' + (spIdx + 1),
+        partId: FEATURED_PARTS.ref_spine_studs,
+        parentKey: 'torso',
+        socket: spineSockets[spIdx],
+        symmetry: 'single',
+        offset: [0, 0.018, 0],
+        rotation: [0, 0, 0],
+        scale: [1.05 - spIdx * 0.08, 1.15 - spIdx * 0.08, 0.95],
+        seamFlare: 1.30,
+        seamEmbed: 0.015,
+        seamSubdivisions: 1,
+        seamBulge: 0.005,
+        seamColor: pal.primary,
+        bone: 'body',
+        opts: {
+          color: pal.spinelet,
+          tipColor: '#1e2738',
+          length: 0.105 - spIdx * 0.008,
+          baseRadius: 0.026
+        }
+      });
+    }
+
+    // --- 7. SHORT STUBBY TUCKED SLATE-BLUE TAIL ---
+    builder.addPart({
+      instanceKey: 'tail',
+      partId: FEATURED_PARTS.ref_tail,
+      parentKey: 'torso',
+      socket: 'tail',
+      symmetry: 'single',
+      offset: [-0.01, 0.00, 0],
+      rotation: [0, 0, 0.28],
+      scale: [1.02, 1.02, 0.94],
+      seamFlare: 1.38,
+      seamEmbed: 0.022,
+      seamSubdivisions: 1,
+      seamBulge: 0.012,
+      seamColor: pal.primary,
+      bone: 'tail',
+      opts: {
+        color: pal.primary,
+        accentColor: pal.primaryDk,
+        length: 0.21
+      }
+    });
+
+    // --- 8. TALL SLENDER FORELEG PAIR (Okapi Stripes + Dark Cloven Hooves) ---
+    builder.addPart({
+      instanceKey: 'forelegs',
+      partId: FEATURED_PARTS.ref_foreleg,
+      parentKey: 'torso',
+      socket: 'shoulder',
+      symmetry: 'bilateral',
+      offset: [0.0, 0.06, 0.0],
+      rotation: [0, 0, 0],
+      scale: [1.0, 1.0, 1.0],
+      seamFlare: 1.40,
+      seamEmbed: 0.034,
+      seamSubdivisions: 2,
+      seamBulge: 0.028,
+      seamColor: pal.primary,
+      opts: {
+        color: pal.primary,
+        stripeColor: pal.stripe,
+        hoofColor: pal.hoof,
+        height: 1.24,
+        radiusMul: 0.96,
+        bandStart: 0.22
+      }
+    });
+
+    // --- 9. MUSCULAR ANGLED HINDLEG PAIR (Solid Slate Thigh -> Okapi-Striped Hock/Shin + Hooves) ---
+    builder.addPart({
+      instanceKey: 'hindlegs',
+      partId: FEATURED_PARTS.ref_hindleg,
+      parentKey: 'torso',
+      socket: 'hip',
+      symmetry: 'bilateral',
+      offset: [0.0, 0.06, 0.0],
+      rotation: [0, 0, 0],
+      scale: [1.0, 1.0, 1.0],
+      seamFlare: 1.48,
+      seamEmbed: 0.038,
+      seamSubdivisions: 2,
+      seamBulge: 0.036,
+      seamColor: pal.primary,
+      opts: {
+        color: pal.primary,
+        stripeColor: pal.stripe,
+        hoofColor: pal.hoof,
+        height: 1.24,
+        radiusMul: 1.12,
+        bandStart: 0.42
+      }
+    });
+
+    return builder.build();
+  }
+
+  // ==========================================================================
+  // 8B. REPLICATION #1 — SMALL BURROWING MAMMAL ("Russet Burrow-Shrew", Image 1)
+  // ==========================================================================
+  function buildReferenceMammal(customPalette) {
+    var pal = Object.assign({
+      primary:   '#543022', // Rich chestnut-chocolate coat
+      secondary: '#3b2016', // Darker chocolate oval dorsal rump patch
+      chest:     '#cfa484', // Warm sandy-peach cheeks, throat & belly
+      stripe:    '#2c1710', // Deep espresso hind-thigh stripes
+      crown:     '#47271b', // Deep brown crown
+      brow:      '#381e15', // Dark brown ear/brow accent
+      horn:      '#ede2c2', // Twin pale-ivory forward needle tusks
+      hornTip:   '#f8f2dc',
+      hoof:      '#2b1a13', // Dark claws/paws
+      eye:       '#12141a'
+    }, customPalette || {});
+
+    var b = new SporeCreatureBuilder('Russet Burrow-Shrew', pal);
+    b.setMeta({ creatureMode: 'land', legMode: 'biped', sizeScale: 0.72, stage: 'stage_7' });
+    b.setGapFillerOptions({ embedDepth: 0.022, subdivisions: 2, muscleBulge: 0.014 });
+
+    // Sleek crouching burrowing mammal torso (deep chest, arched lower rump, cream belly!)
+    b.addCustomMeshPart({
+      instanceKey: 'torso',
+      partId: FEATURED_PARTS.ref_body,
+      label: 'Crouching Burrowing Mammal Torso',
+      category: 'body',
+      primaryColor: pal.primary,
+      noGapFill: true,
+      build: function (p) {
+        var mesh = createMesh('mammal_torso');
+        var stations = [
+          { pos: [-0.66, 0.56, 0], rx: 0.14, ry: 0.15 },
+          { pos: [-0.46, 0.60, 0], rx: 0.24, ry: 0.24 }, // arched muscular rump with dark oval patch
+          { pos: [-0.18, 0.56, 0], rx: 0.23, ry: 0.22 }, // mid-back
+          { pos: [ 0.12, 0.55, 0], rx: 0.25, ry: 0.24 }, // broad chest/shoulders
+          { pos: [ 0.36, 0.58, 0], rx: 0.21, ry: 0.20 }, // thick short neck blend
+          { pos: [ 0.50, 0.62, 0], rx: 0.15, ry: 0.15 }  // occiput socket
+        ];
+        var tRings = buildSweptTube(mesh, stations, 8, function (segIdx, sideIdx, ang) {
+          var sinA = Math.sin(ang);
+          // Darker oval dorsal patch on upper rump (matches Image 1!)
+          if (segIdx >= 0 && segIdx <= 1 && sinA > 0.22) {
+            return { color: p.secondary, zone: 'rump_patch', bone: 'body' };
+          }
+          // Warm sandy-tan throat/chest & belly underside
+          if (sinA < -0.35) {
+            return { color: p.chest, zone: 'belly', bone: 'body' };
+          }
+          return { color: p.primary, zone: 'primary', bone: 'body' };
+        }, { alignSideZ: true, capStart: true, capEnd: true, bone: 'body' });
+
+        mesh.seamRings.root = { indices: tRings[2], center: computeRingCenter(mesh, tRings[2]), normal: [0, 1, 0], color: p.primary, bone: 'body' };
+        mesh.sockets = {
+          head:      { pos: [0.50, 0.64, 0],    dir: [1, 0, 0], radius: 0.13, color: p.primary, bone: 'head' },
+          neck:      { pos: [0.36, 0.60, 0],    dir: [1, 0.2, 0], radius: 0.16, color: p.primary, bone: 'neck' },
+          armL:      { pos: [0.16, 0.44, -0.18], dir: [0.4, -0.8, -0.3], radius: 0.09, color: p.primary, bone: 'arm_l' },
+          armR:      { pos: [0.16, 0.44,  0.18], dir: [0.4, -0.8,  0.3], radius: 0.09, color: p.primary, bone: 'arm_r' },
+          shoulderL: { pos: [0.16, 0.44, -0.18], dir: [0, -1, 0], radius: 0.09, color: p.primary, bone: 'arm_l' },
+          shoulderR: { pos: [0.16, 0.44,  0.18], dir: [0, -1, 0], radius: 0.09, color: p.primary, bone: 'arm_r' },
+          hipL:      { pos: [-0.36, 0.48, -0.18], dir: [0, -1, 0], radius: 0.16, color: p.primary, bone: 'leg_bl' },
+          hipR:      { pos: [-0.36, 0.48,  0.18], dir: [0, -1, 0], radius: 0.16, color: p.primary, bone: 'leg_br' },
+          tail:      { pos: [-0.60, 0.58, 0],    dir: [-0.9, -0.3, 0], radius: 0.08, color: p.primary, bone: 'tail' }
+        };
+        return mesh;
+      }
+    });
+
+    // Tapered shrew/otter head with sandy-tan cheek/chin, dark crown & black nose tip
+    b.addCustomMeshPart({
+      instanceKey: 'head',
+      partId: FEATURED_PARTS.ref_head,
+      label: 'Tapered Burrow-Shrew Skull',
+      category: 'head',
+      parentKey: 'torso',
+      primaryColor: pal.primary,
+      seamFlare: 1.24,
+      seamBone: 'head',
+      build: function (p, byKey) {
+        var mesh = createMesh('mammal_head');
+        var sock = byKey.torso.mesh.sockets.head.pos;
+        var hStations = [
+          { pos: [-0.08, 0.00, 0], rx: 0.145, ry: 0.145 },
+          { pos: [ 0.06, 0.03, 0], rx: 0.142, ry: 0.142 },
+          { pos: [ 0.22, 0.00, 0], rx: 0.105, ry: 0.102 },
+          { pos: [ 0.36, -0.02, 0], rx: 0.068, ry: 0.066 },
+          { pos: [ 0.46, -0.03, 0], rx: 0.036, ry: 0.036 }
+        ];
+        var hRings = buildSweptTube(mesh, hStations, 8, function (segIdx, sideIdx, ang) {
+          var sinA = Math.sin(ang);
+          if (segIdx === 3 && sinA > 0.0) return { color: '#1b1411', zone: 'nose_tip', bone: 'head' };
+          if (sinA < -0.15) return { color: p.chest, zone: 'cheek_cream', bone: 'head' };
+          return { color: p.primary, zone: 'head', bone: 'head' };
+        }, { alignSideZ: true, capStart: false, capEnd: true, bone: 'head' });
+
+        mesh.seamRings.root = { indices: hRings[0], center: computeRingCenter(mesh, hRings[0]), normal: [-1, 0, 0], color: p.primary, bone: 'head' };
+        mesh.sockets = {
+          eyeL:  { pos: [0.14, 0.03, -0.115], dir: [0.1, 0, -1], radius: 0.038, color: p.brow, bone: 'head' },
+          eyeR:  { pos: [0.14, 0.03,  0.115], dir: [0.1, 0,  1], radius: 0.038, color: p.brow, bone: 'head' },
+          earL:  { pos: [0.02, 0.12, -0.082], dir: [-0.2, 0.9, -0.35], radius: 0.035, color: p.brow, bone: 'head' },
+          earR:  { pos: [0.02, 0.12,  0.082], dir: [-0.2, 0.9,  0.35], radius: 0.035, color: p.brow, bone: 'head' },
+          hornL: { pos: [0.34, -0.01, -0.048], dir: [0.94, 0.02, -0.32], radius: 0.018, color: p.primary, bone: 'head' },
+          hornR: { pos: [0.34, -0.01,  0.048], dir: [0.94, 0.02,  0.32], radius: 0.018, color: p.primary, bone: 'head' }
+        };
+        transformMesh(mesh, sock, [0, 0, -0.06], [1, 1, 1], false);
+        return mesh;
+      }
+    });
+
+    // Small dark pointed mammal ears on crown
+    b.addPart({
+      instanceKey: 'ears',
+      partId: encodePartFromKeys('ear', { archetype: 'shrew_rounded', size: 'medium', angle: 'alert', tint: 'dark_tip' }),
+      parentKey: 'head', socket: 'ear', symmetry: 'bilateral',
+      offset: [0, -0.01, 0], seamFlare: 1.25, seamSubdivisions: 1, bone: 'head',
+      opts: { color: pal.brow }
+    });
+
+    // Glossy eyes with bright white catchlight
+    b.addPart({
+      instanceKey: 'eyes',
+      partId: FEATURED_PARTS.ref_eye,
+      parentKey: 'head', socket: 'eye', symmetry: 'bilateral',
+      offset: [0, 0, -0.012], scale: [1.0, 0.95, 0.62], noGapFill: true, bone: 'head',
+      opts: { browColor: pal.brow, irisColor: pal.eye, radius: 0.038 }
+    });
+
+    // Twin forward-pointing slender ivory needle horns/tusks (exact V-fork matching Image 1!)
+    b.addPart({
+      instanceKey: 'tusks',
+      partId: FEATURED_PARTS.ref_horns,
+      parentKey: 'head', socket: 'horn', symmetry: 'bilateral',
+      offset: [-0.01, 0.005, 0], rotation: [0, -0.44, -0.08], scale: [1.05, 0.80, 0.80],
+      seamFlare: 1.25, seamSubdivisions: 1, seamColor: pal.primary, bone: 'head',
+      opts: { color: pal.horn, tipColor: pal.hornTip, length: 0.52, baseRadius: 0.016 }
+    });
+
+    // Compact dark digging front arms/forepaws (so it digs with its arms!)
+    b.addPart({
+      instanceKey: 'forearms',
+      partId: encodePartFromKeys('arm', { archetype: 'raptor_grasper', tip: 'three_claw', posture: 'forward_reach', detail: 'smooth' }),
+      parentKey: 'torso', socket: 'arm', symmetry: 'bilateral',
+      offset: [0.02, -0.02, -0.02], rotation: [0.18, 0.25, -0.25], scale: [0.68, 0.72, 0.68],
+      seamFlare: 1.35, seamSubdivisions: 2, seamColor: pal.primary,
+      opts: { color: pal.primary, accentColor: pal.stripe, clawColor: pal.hoof }
+    });
+
+    // Muscular crouched dark-striped hind legs (2 hind legs + digging arms!)
+    b.addPart({
+      instanceKey: 'hindlegs',
+      partId: encodePartFromKeys('leg', { archetype: 'feline_digitigrade', foot: 'padded_paw', pattern: 'okapi_stripes', build: 'muscular' }),
+      parentKey: 'torso', socket: 'hip', symmetry: 'bilateral',
+      offset: [0.0, 0.06, 0.0], scale: [1.0, 0.56, 1.0],
+      seamFlare: 1.46, seamSubdivisions: 2, seamBulge: 0.028, seamColor: pal.primary,
+      opts: { color: pal.primary, stripeColor: pal.stripe, hoofColor: pal.hoof, height: 0.86, radiusMul: 1.05, bandStart: 0.16 }
+    });
+
+    // Long thick curved tail (dark chocolate top ridge + pale cream-beige underside matching Image 1!)
+    b.addCustomMeshPart({
+      instanceKey: 'tail',
+      partId: FEATURED_PARTS.ref_tail,
+      label: 'Curved Bicolor Mammal Tail',
+      category: 'tail',
+      parentKey: 'torso',
+      primaryColor: pal.primary,
+      seamFlare: 1.34,
+      seamSubdivisions: 2,
+      seamBone: 'tail',
+      build: function (p, byKey) {
+        var mesh = createMesh('mammal_tail');
+        var sock = byKey.torso.mesh.sockets.tail.pos;
+        var stations = [
+          { pos: [ 0.06,  0.00, 0], rx: 0.088, ry: 0.088 },
+          { pos: [-0.14, -0.03, 0], rx: 0.078, ry: 0.080 },
+          { pos: [-0.36, -0.10, 0], rx: 0.066, ry: 0.068 },
+          { pos: [-0.56, -0.22, 0], rx: 0.052, ry: 0.056 },
+          { pos: [-0.70, -0.36, 0], rx: 0.032, ry: 0.034 }
+        ];
+        var tr = buildSweptTube(mesh, stations, 7, function (segIdx, sideIdx, ang) {
+          var sinA = Math.sin(ang); // Since tail runs toward -X, +sinA is ventral underside (cream) and -sinA is dorsal top (chocolate)!
+          return { color: (sinA > 0.10) ? p.chest : p.primary, zone: 'tail', bone: 'tail' };
+        }, { alignSideZ: true, capStart: false, capEnd: true, bone: 'tail' });
+        mesh.seamRings.root = { indices: tr[0], center: computeRingCenter(mesh, tr[0]), normal: [1, 0, 0], color: p.primary, bone: 'tail' };
+        transformMesh(mesh, sock, [0, 0, 0], [1, 1, 1], false);
+        return mesh;
+      }
+    });
+
+    return b.build();
+  }
+
+  // ==========================================================================
+  // 8C. REPLICATION #2 — SPINED PELAGIC FISH ("Coral-Crest Sailfish", Image 2)
+  // ==========================================================================
+  function buildReferenceFish(customPalette) {
+    var pal = Object.assign({
+      primary:   '#925e62', // Dusty rose / terracotta-mauve upper flanks
+      secondary: '#93a5aa', // Cool pale silvery slate-grey head & belly
+      chest:     '#a5b5ba', // Bright silver ventral belly
+      crown:     '#5f969e', // Seafoam-teal tall dorsal sail plates
+      stripe:    '#1f5d69', // Deep ocean-teal pectoral, ventral & forked caudal fins
+      brow:      '#6f8187',
+      horn:      '#5f969e',
+      hoof:      '#1a4e58',
+      eye:       '#0e1522'
+    }, customPalette || {});
+
+    var b = new SporeCreatureBuilder('Coral-Crest Sailfish', pal);
+    b.setMeta({ creatureMode: 'fish', legMode: 'none', sizeScale: 1.0, stage: 'stage_3' });
+    b.setGapFillerOptions({ embedDepth: 0.018, subdivisions: 1, muscleBulge: 0.008 });
+
+    b.addCustomMeshPart({
+      instanceKey: 'torso',
+      partId: encodePartFromKeys('body', { archetype: 'fish_sail', posture: 'level_stride', crossSection: 'compressed_ungulate', finish: 'smooth_coat' }),
+      label: 'Coral-Crest Sailfish Body & Fins',
+      category: 'body',
+      primaryColor: pal.primary,
+      noGapFill: true,
+      build: function (p) {
+        var mesh = createMesh('ref_fish');
+        var fy = 0.68;
+        // Streamlined countershaded low-poly torpedo fish hull
+        var stations = [
+          { pos: [-0.84, fy,        0], rx: 0.036, ry: 0.048 }, // caudal peduncle
+          { pos: [-0.58, fy + 0.01, 0], rx: 0.088, ry: 0.132 }, // rear flank
+          { pos: [-0.22, fy + 0.02, 0], rx: 0.145, ry: 0.220 }, // mid-rear body
+          { pos: [ 0.18, fy + 0.02, 0], rx: 0.168, ry: 0.252 }, // widest mid-front thorax
+          { pos: [ 0.54, fy + 0.01, 0], rx: 0.142, ry: 0.212 }, // gill plate
+          { pos: [ 0.78, fy - 0.01, 0], rx: 0.095, ry: 0.145 }, // silvery snout
+          { pos: [ 0.94, fy - 0.02, 0], rx: 0.036, ry: 0.058 }  // nose tip
+        ];
+        var fRings = buildSweptTube(mesh, stations, 8, function (segIdx, sideIdx, ang) {
+          var sinA = Math.sin(ang);
+          // Silvery slate-grey head/snout (segments 4..5) AND entire lower belly (sinA < -0.10)!
+          if (segIdx >= 4 || sinA < -0.10) {
+            return { color: (sinA < -0.45) ? p.chest : p.secondary, zone: 'belly', bone: 'body' };
+          }
+          // Dusty rose-mauve upper flank/back (exact Image 2 color split!)
+          return { color: p.primary, zone: 'primary', bone: 'body' };
+        }, { alignSideZ: true, capStart: true, capEnd: true, bone: 'body' });
+
+        // Iconic row of 6 tall, overlapping triangular faceted seafoam-teal dorsal sail fin plates!
+        var dorsalSpecs = [
+          { x:  0.54, h: 0.20, w: 0.085, tilt: -0.35 },
+          { x:  0.30, h: 0.34, w: 0.115, tilt: -0.32 },
+          { x:  0.04, h: 0.44, w: 0.135, tilt: -0.28 },
+          { x: -0.20, h: 0.38, w: 0.125, tilt: -0.30 },
+          { x: -0.42, h: 0.30, w: 0.105, tilt: -0.34 },
+          { x: -0.60, h: 0.18, w: 0.075, tilt: -0.40 }
+        ];
+        for (var d = 0; d < dorsalSpecs.length; d++) {
+          var ds = dorsalSpecs[d];
+          var dCol = (d % 2 === 0) ? p.crown : shadeHex(p.crown, 0.92);
+          buildFacetedSpike(mesh, [ds.x, fy + 0.14, 0], [ds.tilt, 0.94, 0], ds.h, 0.018, ds.w, 5, dCol, {
+            bone: 'body', zone: 'dorsal_fin', taperPow: 0.92
+          });
+        }
+
+        // Deep ocean-teal triangular pectoral fins (L & R)
+        for (var s = -1; s <= 1; s += 2) {
+          buildFacetedSpike(mesh, [0.34, fy - 0.04, s * 0.14], [-0.52, -0.24, s * 0.82], 0.28, 0.014, 0.078, 4, p.stripe, {
+            bone: s < 0 ? 'arm_l' : 'arm_r', zone: 'pectoral_fin'
+          });
+        }
+        // Small deep-teal ventral pelvic & anal fins
+        buildFacetedSpike(mesh, [ 0.12, fy - 0.21, 0], [-0.58, -0.81, 0], 0.16, 0.014, 0.068, 4, p.stripe, { bone: 'body', zone: 'pelvic_fin' });
+        buildFacetedSpike(mesh, [-0.36, fy - 0.16, 0], [-0.48, -0.88, 0], 0.18, 0.014, 0.078, 4, p.stripe, { bone: 'body', zone: 'anal_fin' });
+
+        mesh.seamRings.root = { indices: fRings[3], center: computeRingCenter(mesh, fRings[3]), normal: [0, 1, 0], color: p.primary, bone: 'body' };
+        mesh.sockets = {
+          head: { pos: [0.70, fy, 0], dir: [1, 0, 0], radius: 0.10, color: p.secondary, bone: 'body' },
+          eyeL: { pos: [0.68, fy + 0.04, -0.105], dir: [0.1, 0, -1], radius: 0.032, color: p.secondary, bone: 'body' },
+          eyeR: { pos: [0.68, fy + 0.04,  0.105], dir: [0.1, 0,  1], radius: 0.032, color: p.secondary, bone: 'body' },
+          tail: { pos: [-0.80, fy, 0], dir: [-1, 0, 0], radius: 0.048, color: p.stripe, bone: 'tail' }
+        };
+        return mesh;
+      }
+    });
+
+    // Subtle fish eyes embedded on silver head sides
+    b.addPart({
+      instanceKey: 'eyes',
+      partId: FEATURED_PARTS.ref_eye,
+      parentKey: 'torso', socket: 'eye', symmetry: 'bilateral',
+      offset: [0, 0, -0.008], scale: [0.85, 0.85, 0.50], noGapFill: true, bone: 'body',
+      opts: { browColor: pal.secondary, irisColor: pal.eye, radius: 0.030 }
+    });
+
+    // Crisp V-forked crescent ocean-teal caudal tail fin (connected solidly to peduncle!)
+    b.addCustomMeshPart({
+      instanceKey: 'tail',
+      partId: encodePartFromKeys('tail', { archetype: 'shark_caudal', posture: 'level_straight', coating: 'finned_keel', lengthTier: 'medium' }),
+      label: 'V-Forked Ocean-Teal Caudal Fin',
+      category: 'tail',
+      parentKey: 'torso',
+      primaryColor: pal.stripe,
+      seamFlare: 1.25,
+      seamSubdivisions: 1,
+      seamColor: pal.primary,
+      seamBone: 'tail',
+      build: function (p, byKey) {
+        var mesh = createMesh('ref_fish_tail');
+        var sock = byKey.torso.mesh.sockets.tail.pos;
+        // Root stalk embedded into peduncle + symmetrical crisp V-forked upper & lower tail lobes!
+        var stalk = buildSweptTube(mesh, [
+          { pos: [ 0.06, 0, 0], rx: 0.038, ry: 0.052 },
+          { pos: [-0.08, 0, 0], rx: 0.024, ry: 0.042 }
+        ], 6, p.stripe, { capStart: false, capEnd: true, bone: 'tail' });
+        buildFacetedSpike(mesh, [-0.04,  0.02, 0], [-0.74,  0.67, 0], 0.44, 0.014, 0.088, 5, p.stripe, { tipColor: shadeHex(p.stripe, 0.82), bone: 'tail', zone: 'caudal_fin' });
+        buildFacetedSpike(mesh, [-0.04, -0.02, 0], [-0.72, -0.69, 0], 0.42, 0.014, 0.084, 5, p.stripe, { tipColor: shadeHex(p.stripe, 0.82), bone: 'tail', zone: 'caudal_fin' });
+        mesh.seamRings.root = { indices: stalk[0], center: computeRingCenter(mesh, stalk[0]), normal: [1, 0, 0], color: p.stripe, bone: 'tail' };
+        transformMesh(mesh, sock, [0, 0, 0], [1, 1, 1], false);
+        return mesh;
+      }
+    });
+
+    return b.build();
+  }
+
+  // ==========================================================================
+  // 8D. REPLICATION #3 — STRIPED SPINED INSECT/ARACHNID ("Savanna Spine-Weaver", Image 3 right)
+  // ==========================================================================
+  function buildReferenceInsect(customPalette) {
+    var pal = Object.assign({
+      primary:   '#837a52', // Savanna olive-khaki chitin
+      secondary: '#9b9268', // Pale olive-tan stripes & joints
+      chest:     '#736b47',
+      stripe:    '#3b3522', // Deep umber-olive horizontal stripes & dorsal spikes
+      crown:     '#474029',
+      brow:      '#36301f',
+      horn:      '#3a3320', // Sharp dark chitin spikes
+      hoof:      '#2b2619',
+      eye:       '#111317'
+    }, customPalette || {});
+
+    var b = new SporeCreatureBuilder('Savanna Spine-Weaver', pal);
+    b.setMeta({ creatureMode: 'insect', legMode: 'arachnid8', sizeScale: 0.78, stage: 'stage_7' });
+    b.setGapFillerOptions({ embedDepth: 0.018, subdivisions: 1, muscleBulge: 0.008 });
+
+    b.addCustomMeshPart({
+      instanceKey: 'torso',
+      partId: encodePartFromKeys('body', { archetype: 'arachnid_bulge', posture: 'level_stride', crossSection: 'rounded_barrel', finish: 'smooth_coat' }),
+      label: 'Striped Arachnid Thorax, Abdomen & Spindly Limbs',
+      category: 'body',
+      primaryColor: pal.primary,
+      noGapFill: true,
+      build: function (p) {
+        var mesh = createMesh('ref_insect');
+        var yMid = 0.44;
+
+        // 1. Plump horizontally zebra-striped oval abdomen (-0.70 to -0.05) + narrow waist + pointed cephalothorax (-0.05 to +0.52)
+        var stations = [
+          { pos: [-0.72, yMid - 0.02, 0], rx: 0.06, ry: 0.06 }, // tail-lance root
+          { pos: [-0.62, yMid + 0.01, 0], rx: 0.18, ry: 0.15 }, // rear abdomen
+          { pos: [-0.42, yMid + 0.03, 0], rx: 0.24, ry: 0.20 }, // plump mid abdomen
+          { pos: [-0.20, yMid + 0.02, 0], rx: 0.21, ry: 0.18 }, // front abdomen
+          { pos: [-0.04, yMid - 0.02, 0], rx: 0.09, ry: 0.08 }, // pedicel waist pinch!
+          { pos: [ 0.16, yMid + 0.01, 0], rx: 0.15, ry: 0.12 }, // cephalothorax
+          { pos: [ 0.36, yMid - 0.01, 0], rx: 0.11, ry: 0.09 }, // head segment
+          { pos: [ 0.48, yMid - 0.03, 0], rx: 0.04, ry: 0.04 }  // pointed mouthparts
+        ];
+        var bRings = buildSweptTube(mesh, stations, 10, function (segIdx, sideIdx, ang) {
+          // Crisp horizontal dark-umber & olive-khaki stripes running lengthwise across abdomen & thorax (matching Image 3!)
+          var isStripe = (sideIdx % 2 === 0);
+          return {
+            color: isStripe ? p.stripe : ((segIdx <= 3) ? p.secondary : p.primary),
+            zone: isStripe ? 'stripe' : 'primary',
+            bone: 'body'
+          };
+        }, { alignSideZ: true, capStart: true, capEnd: true, bone: 'body' });
+
+        // 2. Signature sharp dark dorsal spikes: 1 on rear thorax + 2 prominent dark conical spikes on upper front abdomen!
+        buildFacetedSpike(mesh, [ 0.06, yMid + 0.09, 0], [-0.35, 0.94, 0], 0.24, 0.048, 0.036, 5, p.stripe, { bone: 'body', zone: 'dorsal_spike' });
+        buildFacetedSpike(mesh, [-0.18, yMid + 0.16, 0], [-0.22, 0.97, 0], 0.24, 0.056, 0.042, 5, p.stripe, { bone: 'body', zone: 'dorsal_spike' });
+        buildFacetedSpike(mesh, [-0.34, yMid + 0.17, 0], [-0.18, 0.98, 0], 0.20, 0.050, 0.038, 5, p.stripe, { bone: 'body', zone: 'dorsal_spike' });
+
+        // 3. Long, straight, razor-sharp tapered khaki-brown tail-lance extending straight behind the abdomen!
+        buildFacetedSpike(mesh, [-0.66, yMid - 0.01, 0], [-0.99, -0.06, 0], 0.92, 0.055, 0.048, 6, p.primary, {
+          tipColor: p.stripe, bone: 'tail', zone: 'tail_lance', segments: 4
+        });
+
+        // 4. Jointed multi-segment spindly arachnid/insect legs (4 pairs: 2 ultra-long forward-arching pairs + 2 walking rear pairs!)
+        function addInsectLeg(hipPos, kneePos, anklePos, footPos, rBase, boneTag) {
+          var lStations = [
+            { pos: hipPos,   rx: rBase * 1.15, ry: rBase * 1.15 },
+            { pos: v3Lerp(hipPos, kneePos, 0.5), rx: rBase * 0.90, ry: rBase * 0.90 },
+            { pos: kneePos,  rx: rBase * 0.84, ry: rBase * 0.84 },
+            { pos: v3Lerp(kneePos, anklePos, 0.5), rx: rBase * 0.64, ry: rBase * 0.64 },
+            { pos: anklePos, rx: rBase * 0.48, ry: rBase * 0.48 },
+            { pos: footPos,  rx: rBase * 0.22, ry: rBase * 0.22 }
+          ];
+          buildSweptTube(mesh, lStations, 5, function (segIdx) {
+            return { color: (segIdx % 2 === 1) ? p.stripe : p.primary, zone: 'insect_leg', bone: boneTag };
+          }, { capStart: false, capEnd: true, bone: boneTag });
+        }
+
+        for (var s = -1; s <= 1; s += 2) {
+          var bF = s < 0 ? 'leg_fl' : 'leg_fr';
+          var bB = s < 0 ? 'leg_bl' : 'leg_br';
+          // Pair 1: Ultra-long forward-reaching front legs arching high up & way forward (exact Image 3 silhouette!)
+          addInsectLeg(
+            [0.32, yMid - 0.02, s * 0.10],
+            [0.54, yMid + 0.34, s * 0.28],
+            [0.92, yMid + 0.14, s * 0.38],
+            [1.24, 0.00,        s * 0.44],
+            0.028, bF
+          );
+          // Pair 2: Long forward-sweeping second pair (slightly lower & wider!)
+          addInsectLeg(
+            [0.20, yMid - 0.02, s * 0.12],
+            [0.42, yMid + 0.24, s * 0.34],
+            [0.74, yMid + 0.06, s * 0.46],
+            [1.04, 0.00,        s * 0.52],
+            0.026, bF
+          );
+          // Pair 3: Mid walking legs
+          addInsectLeg(
+            [0.02, yMid - 0.03, s * 0.12],
+            [-0.04, yMid + 0.18, s * 0.36],
+            [-0.12, yMid * 0.50, s * 0.44],
+            [-0.18, 0.00,        s * 0.46],
+            0.025, bB
+          );
+          // Pair 4: Rear walking legs supporting striped abdomen
+          addInsectLeg(
+            [-0.22, yMid - 0.04, s * 0.18],
+            [-0.34, yMid + 0.14, s * 0.40],
+            [-0.46, yMid * 0.48, s * 0.46],
+            [-0.54, 0.00,        s * 0.48],
+            0.026, bB
+          );
+          // Short forward mandibles / palps
+          buildFacetedSpike(mesh, [0.44, yMid - 0.03, s * 0.04], [0.94, -0.18, s * 0.26], 0.24, 0.016, 0.014, 4, p.secondary, { bone: 'head', zone: 'mandible' });
+        }
+
+        mesh.seamRings.root = { indices: bRings[2], center: computeRingCenter(mesh, bRings[2]), normal: [0, 1, 0], color: p.primary, bone: 'body' };
+        mesh.sockets = {
+          head:      { pos: [0.36, yMid, 0], dir: [1, 0, 0], radius: 0.08, color: p.primary, bone: 'head' },
+          eyeL:      { pos: [0.38, yMid + 0.02, -0.09], dir: [0.2, 0, -1], radius: 0.026, color: p.stripe, bone: 'body' },
+          eyeR:      { pos: [0.38, yMid + 0.02,  0.09], dir: [0.2, 0,  1], radius: 0.026, color: p.stripe, bone: 'body' },
+          shoulderL: { pos: [0.24, yMid, -0.12], dir: [0, -1, 0], radius: 0.05, color: p.primary, bone: 'leg_fl' },
+          shoulderR: { pos: [0.24, yMid,  0.12], dir: [0, -1, 0], radius: 0.05, color: p.primary, bone: 'leg_fr' },
+          hipL:      { pos: [-0.22, yMid, -0.18], dir: [0, -1, 0], radius: 0.06, color: p.primary, bone: 'leg_bl' },
+          hipR:      { pos: [-0.22, yMid,  0.18], dir: [0, -1, 0], radius: 0.06, color: p.primary, bone: 'leg_br' },
+          tail:      { pos: [-0.68, yMid, 0], dir: [-1, 0, 0], radius: 0.05, color: p.primary, bone: 'tail' }
+        };
+        return mesh;
+      }
+    });
+
+    // Small dark compound insect eyes
+    b.addPart({
+      instanceKey: 'eyes',
+      partId: encodePartFromKeys('eye', { archetype: 'insect_compound', brow: 'sleek_flush', pupil: 'solid_obsidian', iris: 'obsidian_gloss' }),
+      parentKey: 'torso', socket: 'eye', symmetry: 'bilateral',
+      offset: [0, 0, -0.005], scale: [0.65, 0.65, 0.55], noGapFill: true, bone: 'body',
+      opts: { browColor: pal.stripe, irisColor: pal.eye, radius: 0.028 }
+    });
+
+    return b.build();
+  }
+
+  // ==========================================================================
+  // 9. MODULAR GENISLE GENERATOR, STRICT STAGE LOCKS, PROBABILITIES & 8 STAGES
+  // ==========================================================================
+  var EVOLUTION_STAGES = [
+    { key: 'cell',       label: 'Cell Stage · Single Cell Only',                  allowedModes: ['cell'],                   desc: 'Only translucent single cells exist (no fish, insects, or land Genisles yet).' },
+    { key: 'pre_animal', label: 'Pre-Animal Stage · Translucent Blobs Only',      allowedModes: ['pre_animal'],             desc: 'Only soft translucent pre-animal blobs exist.' },
+    { key: 'stage_1',    label: 'Stage 1 · Basic Fish',                           allowedModes: ['fish'],                   desc: 'First basic fish evolve (no land animals until Stage 5).' },
+    { key: 'stage_2',    label: 'Stage 2 · More Advanced Fish',                   allowedModes: ['fish'],                   desc: 'Streamlined fish with pelvic & anal fins (no land animals yet).' },
+    { key: 'stage_3',    label: 'Stage 3 · Armored & Crested Fish',               allowedModes: ['fish'],                   desc: 'Tall sail-crested & deep-reef fish (no land animals yet).' },
+    { key: 'stage_4',    label: 'Stage 4 · Even More Advanced Fish',              allowedModes: ['fish'],                   desc: 'Apex predatory & armored placoderm fish (no land animals yet).' },
+    { key: 'stage_5',    label: 'Stage 5 · Advanced Fish / Land Pioneers',        allowedModes: ['fish', 'land'],           desc: 'Advanced fish & first lobe-finned pioneers moving onto land!' },
+    { key: 'stage_6',    label: 'Stage 6 · Fish / Insects / Basic Amphibians',    allowedModes: ['fish', 'insect', 'land'], desc: 'Advanced fish, early 6-legged insects & basic land amphibians.' },
+    { key: 'stage_7',    label: 'Stage 7 · Fish / Better Insects / Land Animals', allowedModes: ['fish', 'insect', 'land'], desc: 'Advanced fish, better insects & full land Genisles.' },
+    { key: 'stage_8',    label: 'Stage 8 · Slightly More Advanced Fish & Apex Era',allowedModes: ['fish', 'insect', 'land'],desc: 'Peak sleek ocean fish, apex insects & giant land Genisles!' }
+  ];
+
+  function getStageInfo(stageKey) {
+    for (var i = 0; i < EVOLUTION_STAGES.length; i++) {
+      if (EVOLUTION_STAGES[i].key === stageKey) return EVOLUTION_STAGES[i];
+    }
+    return EVOLUTION_STAGES[EVOLUTION_STAGES.length - 1];
+  }
+
+  function isModeAllowedInStage(stageKey, mode) {
+    var info = getStageInfo(stageKey);
+    return info.allowedModes.indexOf(mode) !== -1;
+  }
+
+  function isBodyValidForMode(partId, mode) {
+    var d = PartCatalog.getPartById(partId);
+    if (!d || d.category !== 'body') return false;
+    var a = d.params.archetype;
+    if (mode === 'cell') return !!(a.isCell && !a.isColony);
+    if (mode === 'pre_animal') return !!(a.isCell && a.isColony);
+    if (mode === 'fish') return !!a.isFish;
+    if (mode === 'insect') return (a.key === 'insectoid_thorax' || a.key === 'arachnid_bulge');
+    return (!a.isFish && !a.isCell);
+  }
+
+  function pickRandomPartId(cat, rng, archetypeFilter) {
+    var meta = CATEGORY_META[cat];
+    if (!archetypeFilter) {
+      var idx = Math.floor(rng() * meta.count);
+      return cat + '_' + pad4(idx + 1);
+    }
+    var arr = CATALOG_SPEC[cat].axes.archetype;
+    var validArch = [];
+    for (var i = 0; i < arr.length; i++) {
+      if (archetypeFilter(arr[i])) validArch.push(arr[i].key);
+    }
+    if (!validArch.length) return pickRandomPartId(cat, rng);
+    var pickKey = validArch[Math.floor(rng() * validArch.length)];
+    var keyMap = { archetype: pickKey };
+    for (var a = 1; a < meta.axisNames.length; a++) {
+      var aName = meta.axisNames[a];
+      var aArr = CATALOG_SPEC[cat].axes[aName];
+      keyMap[aName] = aArr[Math.floor(rng() * aArr.length)].key;
+    }
+    return encodePartFromKeys(cat, keyMap);
+  }
+
+  /**
+   * Builds a modular Genisle (Spore creature) with strict mode filtering & evolution odds:
+   *  - 30% of Genisles have horns
+   *  - 80% of land Genisles have ears
+   *  - 5% of Genisles evolve to be GIANT (1.85x scale!)
+   *  - Fish mode STRICTLY uses finished fish bodies + always keeps a caudal tail (never a cell or land torso!)
+   *  - Cell mode ONLY builds translucent single cells; Pre-Animal ONLY builds translucent soft blobs!
+   *  - Insect arms stick prominently FORWARD ahead of the thorax!
+   */
+  function generateSporeCreature(seed, options) {
+    var o = options || {};
+    var rng = seededRandom(seed || Math.floor(Math.random() * 1e9));
+    var mode = o.mode || 'land';
+    var pal = o.palette || generateRandomPalette(rng, mode);
+
+    // 5% chance to evolve GIANT (unless explicitly forced via options.isGiant or fixed sizeScale!)
+    var isGiant = (o.isGiant !== undefined) ? !!o.isGiant : (mode !== 'cell' && mode !== 'pre_animal' && rng() < 0.05);
+    var baseScale = o.sizeScale !== undefined ? o.sizeScale : (mode === 'insect' ? 0.78 : (mode === 'cell' || mode === 'pre_animal' ? 0.85 : 1.0));
+    var sizeScale = isGiant ? (baseScale * 1.85) : baseScale;
+
+    var defaultLabel = (isGiant ? 'GIANT ' : '') +
+      (mode === 'cell' ? 'Cell Genisle'
+      : mode === 'pre_animal' ? 'Pre-Animal Blob'
+      : mode === 'fish' ? 'Fish Genisle'
+      : mode === 'insect' ? 'Insect Genisle'
+      : 'Land Genisle') + ' #' + ((seed || 1) % 10000);
+    var name = o.name ? (isGiant && o.name.indexOf('GIANT') === -1 ? ('GIANT ' + o.name) : o.name) : defaultLabel;
+
+    // --- CELL STAGE (Translucent single cell with glowing nucleus & optional flagellum) ---
+    if (mode === 'cell') {
+      var cellBodyId = encodePartFromKeys('body', {
+        archetype: 'cell_single', posture: 'level_stride', crossSection: 'rounded_barrel', finish: 'smooth_coat'
+      });
+      var bc = new SporeCreatureBuilder(name, pal);
+      bc.setMeta({ creatureMode: 'cell', legMode: 'none', sizeScale: sizeScale, stage: o.stage || 'cell' });
+      bc.addPart({ instanceKey: 'torso', partId: cellBodyId, noGapFill: true, opts: { color: pal.primary, secondaryColor: pal.secondary, crownColor: pal.crown } });
+      if (o.tailId !== null && (o.tailId || rng() < 0.65)) {
+        var flagId = encodePartFromKeys('tail', { archetype: 'sauropod_whip', posture: 'sweeping_s', coating: 'faceted_taper', lengthTier: 'stubby' });
+        bc.addPart({ instanceKey: 'tail', partId: flagId, parentKey: 'torso', socket: 'tail', scale: [0.46, 0.24, 0.24], noGapFill: true, opts: { color: pal.secondary } });
+      }
+      var cm = bc.build();
+      cm.isGiant = false;
+      return cm;
+    }
+
+    // --- PRE-ANIMAL STAGE (Just a clean translucent soft blob!) ---
+    if (mode === 'pre_animal') {
+      var blobBodyId = encodePartFromKeys('body', {
+        archetype: 'cell_colonial', posture: 'level_stride', crossSection: 'rounded_barrel', finish: 'smooth_coat'
+      });
+      var bp = new SporeCreatureBuilder(name, pal);
+      bp.setMeta({ creatureMode: 'pre_animal', legMode: 'none', sizeScale: sizeScale, stage: o.stage || 'pre_animal' });
+      bp.addPart({ instanceKey: 'torso', partId: blobBodyId, noGapFill: true, opts: { color: pal.primary, secondaryColor: pal.secondary, crownColor: pal.crown } });
+      var pm = bp.build();
+      pm.isGiant = false;
+      return pm;
+    }
+
+    // --- FISH MODE (STRICTLY finished fish bodies + eyes + caudal tail — NEVER a cell or land body!) ---
+    if (mode === 'fish') {
+      var fBodyId = (o.bodyId && isBodyValidForMode(o.bodyId, 'fish'))
+        ? o.bodyId
+        : pickRandomPartId('body', rng, function (a) {
+            if (!a.isFish) return false;
+            if (o.fishTierMax && a.fishTier > o.fishTierMax) return false;
+            if (o.fishTierMin && a.fishTier < o.fishTierMin) return false;
+            return true;
+          });
+      // Fish ALWAYS has a caudal tail (0 tail disabled for fish!)
+      var fTailId = (o.tailId && o.tailId !== 'none')
+        ? o.tailId
+        : pickRandomPartId('tail', rng, function (a) { return a.fluke > 0 || a.key === 'shark_caudal' || a.key === 'whale_fluke'; });
+      var fEyeId = o.eyeId || pickRandomPartId('eye', rng);
+      // 30% horn/rostrum chance on fish (unless Stage 1–2 basic fish or explicit null)
+      var wantFishHorn = (o.hornId !== undefined)
+        ? (o.hornId !== null && o.hornId !== 'none')
+        : (rng() < 0.30);
+      var fHornId = wantFishHorn
+        ? ((o.hornId && o.hornId !== 'none') ? o.hornId : pickRandomPartId('horn', rng, function (a) { return a.key === 'unicorn_lance' || a.key === 'rhino_blade' || a.key === 'nasal_needle_twin'; }))
+        : null;
+
+      var bf = new SporeCreatureBuilder(name, pal);
+      bf.setMeta({ creatureMode: 'fish', legMode: 'none', sizeScale: sizeScale, stage: o.stage || 'stage_2' });
+      bf.addPart({ instanceKey: 'torso', partId: fBodyId, noGapFill: true });
+      bf.addPart({ instanceKey: 'eyes', partId: fEyeId, parentKey: 'torso', socket: 'eye', symmetry: 'bilateral', offset: [0, 0, 0.004], scale: [0.76, 0.76, 0.55], noGapFill: true, bone: 'body' });
+      bf.addPart({ instanceKey: 'tail', partId: fTailId, parentKey: 'torso', socket: 'tail', scale: [0.64, 0.80, 0.65], seamFlare: 1.24, seamSubdivisions: 1, opts: { color: pal.stripe } });
+      if (fHornId) {
+        bf.addPart({ instanceKey: 'horns', partId: fHornId, parentKey: 'torso', socket: 'head', symmetry: 'single', offset: [0.16, 0.02, 0], scale: [0.62, 0.62, 0.62], seamFlare: 1.24, bone: 'body' });
+      }
+      if (o.armId && o.armId !== 'none') {
+        var fArmDesc = PartCatalog.getPartById(o.armId);
+        var fIsWing = fArmDesc && fArmDesc.params && fArmDesc.params.archetype && fArmDesc.params.archetype.isWing;
+        bf.addPart({
+          instanceKey: 'arms',
+          partId: o.armId,
+          parentKey: 'torso',
+          socket: 'arm',
+          symmetry: 'bilateral',
+          offset: fIsWing ? [-0.04, 0.06, 0] : [0, -0.02, 0],
+          scale: fIsWing ? [0.85, 0.85, 0.85] : [0.72, 0.72, 0.72],
+          seamFlare: 1.24
+        });
+      }
+      var fm = bf.build();
+      fm.isGiant = isGiant;
+      return fm;
+    }
+
+    // --- INSECT MODE (Segmented insect/arachnid body + forward-reaching insect arms + 6/8 jointed legs) ---
+    if (mode === 'insect') {
+      var iBodyId = (o.bodyId && isBodyValidForMode(o.bodyId, 'insect'))
+        ? o.bodyId
+        : pickRandomPartId('body', rng, function (a) { return a.key === 'insectoid_thorax' || a.key === 'arachnid_bulge'; });
+      var iHeadId = o.headId || pickRandomPartId('head', rng, function (a) { return a.key === 'insect_mandible' || a.key === 'serpent_wedge'; });
+      var iEyeId = o.eyeId || pickRandomPartId('eye', rng, function (a) { return a.key === 'insect_compound' || a.key === 'stalked_crab'; });
+      var iLegId = o.forelegId || pickRandomPartId('leg', rng, function (a) { return a.key === 'insect_jointed' || a.key === 'crab_armored'; });
+      var iLegMode = (o.legMode === 'arachnid8' || o.legMode === 'insect6' || o.legMode === 'hexapod6' || o.legMode === 'quadruped' || o.legMode === 'biped')
+        ? (o.legMode === 'hexapod6' ? 'insect6' : o.legMode)
+        : (rng() > 0.5 ? 'arachnid8' : 'insect6');
+
+      var bi = new SporeCreatureBuilder(name, pal);
+      bi.setMeta({ creatureMode: 'insect', legMode: iLegMode, sizeScale: sizeScale, stage: o.stage || 'stage_6' });
+      bi.addPart({ instanceKey: 'torso', partId: iBodyId, noGapFill: true, opts: { includeNeck: false } });
+      bi.addPart({ instanceKey: 'head', partId: iHeadId, parentKey: 'torso', socket: 'head', scale: [0.85, 0.85, 0.85], seamFlare: 1.24, bone: 'head' });
+      bi.addPart({ instanceKey: 'eyes', partId: iEyeId, parentKey: 'head', socket: 'eye', symmetry: 'bilateral', offset: [0, 0, 0.006], scale: [0.85, 0.85, 0.65], noGapFill: true, bone: 'head' });
+
+      if (o.earId !== null && o.earId !== 'none') {
+        var antId = o.earId || encodePartFromKeys('ear', { archetype: 'insect_antenna', size: 'medium', angle: 'alert', tint: 'dark_tip' });
+        bi.addPart({ instanceKey: 'antennae', partId: antId, parentKey: 'head', socket: 'ear', symmetry: 'bilateral', seamFlare: 1.2, seamSubdivisions: 1, bone: 'head' });
+      }
+      // 30% horns on insects!
+      var wantIHorn = (o.hornId !== undefined) ? (o.hornId !== null && o.hornId !== 'none') : (rng() < 0.30);
+      if (wantIHorn) {
+        var iHornId = (o.hornId && o.hornId !== 'none') ? o.hornId : pickRandomPartId('horn', rng, function (a) { return !a.dorsal; });
+        bi.addPart({ instanceKey: 'horns', partId: iHornId, parentKey: 'head', socket: 'crownTop', symmetry: 'bilateral', offset: [0, 0, 0.04], scale: [0.68, 0.68, 0.68], seamFlare: 1.24, bone: 'head' });
+      }
+      // 2, 4, 6, or 8 jointed insect legs cleanly distributed along thorax
+      var legXOffs = (iLegMode === 'arachnid8') ? [0.16, -0.02, -0.22, -0.44]
+        : (iLegMode === 'quadruped' ? [0.10, -0.28] : (iLegMode === 'biped' ? [-0.10] : [0.14, -0.10, -0.34]));
+      for (var li = 0; li < legXOffs.length; li++) {
+        bi.addPart({
+          instanceKey: 'ileg_' + li,
+          partId: iLegId,
+          parentKey: 'torso',
+          socket: 'shoulder',
+          symmetry: 'bilateral',
+          offset: [legXOffs[li], 0.04, 0.02],
+          rotation: [0, (li - 1) * -0.18, 0],
+          scale: [0.88, 0.85, 0.92],
+          seamFlare: 1.30, seamSubdivisions: 1
+        });
+      }
+      // Insect arms stick prominently FORWARD ahead of the thorax (mantis/raptorial reach!)
+      var wantIArm = (o.armId !== undefined) ? (o.armId !== null && o.armId !== 'none') : (rng() < 0.45);
+      if (wantIArm) {
+        var iArmId = (o.armId && o.armId !== 'none') ? o.armId : pickRandomPartId('arm', rng, function (a) { return a.key === 'mantis_scythe' || a.key === 'crab_pincer' || a.key === 'spined_blade_arm' || a.key === 'insect_gossamer'; });
+        var iArmDesc = PartCatalog.getPartById(iArmId);
+        var isInsectWing = iArmDesc && iArmDesc.params.archetype.isWing;
+        bi.addPart({
+          instanceKey: 'arms',
+          partId: iArmId,
+          parentKey: 'torso',
+          socket: 'arm',
+          symmetry: 'bilateral',
+          offset: isInsectWing ? [-0.08, 0.16, 0] : [0.28, 0.04, 0.0],
+          rotation: isInsectWing ? [0, 0, 0] : [0.05, 0.62, 0.46], // angled clearly FORWARD!
+          scale: isInsectWing ? [0.82, 0.82, 0.82] : [0.95, 0.90, 0.90],
+          seamFlare: 1.24
+        });
+      }
+      if (o.tailId !== null && o.tailId !== 'none') {
+        var iTailId = o.tailId || pickRandomPartId('tail', rng, function (a) { return a.key === 'scorpion_stinger' || a.key === 'ungulate_short_stub'; });
+        bi.addPart({ instanceKey: 'tail', partId: iTailId, parentKey: 'torso', socket: 'tail', seamFlare: 1.28, seamSubdivisions: 1 });
+      }
+      var im = bi.build();
+      im.isGiant = isGiant;
+      return im;
+    }
+
+    // --- LAND MODE (30% Horns, 80% Ears, 5% Giant + Biomechanical Proportion Harmonizer!) ---
+    var addArms = (o.includeArms !== undefined) ? !!o.includeArms : (o.armId && o.armId !== 'none' ? true : (rng() < 0.26));
+    var armId   = (addArms && o.armId !== null && o.armId !== 'none')
+      ? (o.armId || pickRandomPartId('arm', rng, function (a) {
+          return !a.isFin && a.key !== 'crab_pincer' && a.key !== 'mantis_scythe' && a.key !== 'insect_gossamer' && a.key !== 'tendril_whip';
+        }))
+      : null;
+    // Smart Leg Mode: if creature has arms/wings, default to 2 HIND LEGS ('biped')!
+    var legMode = o.legMode || (armId ? 'biped' : 'quadruped');
+
+    // Pick anatomically balanced bodies (bipeds avoid giant unsupported horizontal sauropod/serpent barrels!)
+    var bipedBodyKeys = ['theropod_balanced', 'avian_keeled', 'primate_broad', 'antelope_sleek', 'canine_deepchest', 'ungulate_sloping'];
+    var bodyId = (o.bodyId && isBodyValidForMode(o.bodyId, 'land'))
+      ? o.bodyId
+      : pickRandomPartId('body', rng, function (a) {
+          if (a.isFish || a.isCell || a.key === 'insectoid_thorax' || a.key === 'arachnid_bulge' || a.key === 'cetacean_torpedo') return false;
+          if (legMode === 'biped') return bipedBodyKeys.indexOf(a.key) !== -1;
+          return true;
+        });
+
+    var bodyDesc = PartCatalog.getPartById(bodyId);
+    var bArch = bodyDesc.params.archetype;
+    var bCs = bodyDesc.params.crossSection;
+    var bodyLen = bArch.len;
+    var chestH = bArch.chestH * bCs.hMul;
+    var chestW = bArch.chestW * bCs.wMul;
+    var rumpH = bArch.rumpH * bCs.hMul;
+    var bodyMass = (chestH + rumpH) * 0.5;
+
+    // Derive natural, harmonious anatomical proportions from the body archetype!
+    var isLowSprawl = (bArch.key === 'amphibian_squat' || bArch.key === 'serpentine_long');
+    var targetLegH = isLowSprawl ? 0.64
+                   : (bArch.key === 'feline_lithe' || bArch.key === 'canine_deepchest' || bArch.key === 'ursine_heavy') ? 0.94
+                   : (bArch.key === 'giraffe_tall') ? 1.26
+                   : (bArch.key === 'ungulate_sloping' || bArch.key === 'antelope_sleek' || bArch.key === 'chalicothere_hump') ? 1.14
+                   : (legMode === 'biped') ? 1.00
+                   : 1.06;
+    // Guarantee deep-chested quadrupeds always have natural belly clearance (never boxy body on stubby nubs)
+    if (!isLowSprawl && legMode === 'quadruped') {
+      targetLegH = Math.max(targetLegH, clamp(chestH * 2.20, 0.88, 1.32));
+    }
+    // Single target upper-leg radius derived from body mass so forelegs & hindlegs ALWAYS match each other and body weight!
+    var targetLegR = clamp(0.082 + (bodyMass - 0.24) * 0.22, 0.082, 0.148);
+    var headScale = clamp(0.78 + (chestH - 0.28) * 0.88, 0.78, 1.10);
+    var neckMaxLen = (bArch.key === 'giraffe_tall') ? (bodyLen * 0.76) : (bodyLen * 0.54);
+    var neckTargetLen = clamp(bArch.neckLen * 0.72, 0.22, neckMaxLen);
+    var neckMinAng = (bArch.key === 'giraffe_tall') ? 0.72 : (neckTargetLen > 0.44 ? 0.50 : 0.28);
+    var tailScale = clamp(rumpH / 0.30, 0.76, 1.08);
+    var earHornScale = clamp(headScale * 0.84, 0.72, 1.00);
+
+    var headId = o.headId || pickRandomPartId('head', rng, function (a) { return a.key !== 'shark_pointed' && a.key !== 'insect_mandible'; });
+    var eyeId  = o.eyeId  || pickRandomPartId('eye', rng, function (a) { return a.key !== 'stalked_crab' && a.key !== 'insect_compound'; });
+
+    var hasNeck = (o.neckId !== null && o.neckId !== 'none');
+    var neckId  = hasNeck ? (o.neckId || (rng() < 0.78 ? pickRandomPartId('neck', rng) : null)) : null;
+
+    // 30% of Genisles have horns!
+    var hasHorn = (o.hornId !== null && o.hornId !== 'none');
+    var hornId  = hasHorn ? (o.hornId || (rng() < 0.30 ? pickRandomPartId('horn', rng, function (a) { return !a.dorsal; }) : null)) : null;
+
+    // 80% of land Genisles have ears!
+    var hasEar  = (o.earId !== null && o.earId !== 'none');
+    var earId   = hasEar  ? (o.earId  || (rng() < 0.80 ? pickRandomPartId('ear', rng, function (a) { return a.key !== 'insect_antenna' && a.key !== 'fin_frill'; }) : null)) : null;
+
+    var hasTail = (o.tailId !== null && o.tailId !== 'none');
+    var tailId  = hasTail ? (o.tailId || (rng() < 0.80 ? pickRandomPartId('tail', rng, function (a) { return !a.fluke && a.key !== 'scorpion_stinger'; }) : null)) : null;
+
+    var foreId  = o.forelegId || pickRandomPartId('leg', rng, function (a) { return a.kind === 'fore' && a.key !== 'insect_jointed' && a.key !== 'crab_armored'; });
+    var hindId  = o.hindlegId || pickRandomPartId('leg', rng, function (a) { return a.kind === 'hind' && a.key !== 'insect_jointed' && a.key !== 'crab_armored'; });
+
+    // Normalize fore & hind radiusMul against each leg archetype's own upperR for seamless limb-to-limb matching!
+    var foreDesc = PartCatalog.getPartById(foreId);
+    var hindDesc = PartCatalog.getPartById(hindId);
+    var foreRMul = clamp(targetLegR / Math.max(0.065, foreDesc.params.archetype.upperR), 0.62, 1.48);
+    var hindRMul = clamp((targetLegR * 1.12) / Math.max(0.065, hindDesc.params.archetype.upperR), 0.62, 1.48);
+
+    var b = new SporeCreatureBuilder(name, pal);
+    b.setMeta({ creatureMode: 'land', legMode: legMode, sizeScale: sizeScale, stage: o.stage || 'stage_7' });
+
+    b.addPart({ instanceKey: 'torso', partId: bodyId, noGapFill: true, opts: { includeNeck: false } });
+
+    var headParent = 'torso';
+    if (neckId) {
+      var neckDesc = PartCatalog.getPartById(neckId);
+      var neckRMul = clamp((chestH * 0.42) / Math.max(0.08, neckDesc.params.archetype.baseR), 0.82, 1.38);
+      b.addPart({
+        instanceKey: 'neck', partId: neckId, parentKey: 'torso', socket: 'neck',
+        seamFlare: 1.28, seamSubdivisions: 2,
+        opts: { length: neckTargetLen, minAngle: neckMinAng, maxAngle: 1.15, radiusMul: neckRMul }
+      });
+      headParent = 'neck';
+    }
+    b.addPart({
+      instanceKey: 'head', partId: headId, parentKey: headParent, socket: 'head',
+      scale: [headScale, headScale, headScale],
+      seamFlare: 1.25, seamSubdivisions: 2, bone: 'head'
+    });
+    b.addPart({
+      instanceKey: 'eyes', partId: eyeId, parentKey: 'head', socket: 'eye', symmetry: 'bilateral',
+      offset: [0.01 * headScale, 0.004 * headScale, 0.006 * headScale],
+      scale: [headScale * 0.96, headScale * 0.92, headScale * 0.64],
+      noGapFill: true, bone: 'head'
+    });
+
+    if (earId) {
+      b.addPart({
+        instanceKey: 'ears', partId: earId, parentKey: 'head', socket: 'ear', symmetry: 'bilateral',
+        scale: [earHornScale, earHornScale, earHornScale],
+        seamFlare: 1.24, seamSubdivisions: 1, bone: 'head'
+      });
+    }
+    if (hornId) {
+      b.addPart({
+        instanceKey: 'horns', partId: hornId, parentKey: 'head', socket: 'crownTop', symmetry: 'bilateral',
+        offset: [0, -0.02 * headScale, 0.045 * headScale],
+        scale: [earHornScale * 0.88, earHornScale * 0.88, earHornScale * 0.88],
+        seamFlare: 1.28, seamSubdivisions: 1, bone: 'head'
+      });
+    }
+
+    if (legMode === 'quadruped') {
+      b.addPart({
+        instanceKey: 'forelegs', partId: foreId, parentKey: 'torso', socket: 'shoulder', symmetry: 'bilateral',
+        offset: [0, 0.06, 0], seamFlare: 1.38,
+        opts: { height: targetLegH, radiusMul: foreRMul }
+      });
+      b.addPart({
+        instanceKey: 'hindlegs', partId: hindId, parentKey: 'torso', socket: 'hip', symmetry: 'bilateral',
+        offset: [0, 0.06, 0], seamFlare: 1.42,
+        opts: { height: targetLegH, radiusMul: hindRMul }
+      });
+    } else if (legMode === 'biped') {
+      b.addPart({
+        instanceKey: 'hindlegs', partId: hindId, parentKey: 'torso', socket: 'hip', symmetry: 'bilateral',
+        offset: [bodyLen * 0.22, 0.06, 0], seamFlare: 1.44,
+        opts: { height: targetLegH, radiusMul: hindRMul * 1.05 }
+      });
+    } else if (legMode === 'hexapod6' || legMode === 'insect6' || legMode === 'arachnid8') {
+      var multiLegPairs = (legMode === 'arachnid8') ? 4 : 3;
+      for (var ml = 0; ml < multiLegPairs; ml++) {
+        var mlT = multiLegPairs === 1 ? 0.5 : (ml / (multiLegPairs - 1));
+        var mlX = lerp(bodyLen * 0.06, -bodyLen * 0.64, mlT);
+        b.addPart({
+          instanceKey: ml === 0 ? 'forelegs' : (ml === multiLegPairs - 1 ? 'hindlegs' : ('midlegs_' + ml)),
+          partId: ml === 0 ? foreId : hindId,
+          parentKey: 'torso',
+          socket: 'shoulder',
+          symmetry: 'bilateral',
+          offset: [mlX, 0.06, 0.02],
+          seamFlare: 1.36,
+          opts: { height: targetLegH * 0.94, radiusMul: (ml === 0 ? foreRMul : hindRMul) * 0.88 }
+        });
+      }
+    }
+
+    if (armId) {
+      var armSc = clamp(bodyLen / 1.18, 0.78, 1.08);
+      var lArmDesc = PartCatalog.getPartById(armId);
+      var lIsWing = lArmDesc && lArmDesc.params && lArmDesc.params.archetype && lArmDesc.params.archetype.isWing;
+      b.addPart({
+        instanceKey: 'arms', partId: armId, parentKey: 'torso', socket: 'arm', symmetry: 'bilateral',
+        offset: lIsWing ? [-0.04, 0.14, 0] : [0, 0, 0],
+        scale: [armSc, armSc, armSc], seamFlare: 1.34
+      });
+    }
+    if (tailId) {
+      var tailDesc = PartCatalog.getPartById(tailId);
+      var tailLen = clamp(tailDesc.params.archetype.len * tailDesc.params.lengthTier.lenMul, 0.16, bodyLen * 0.80);
+      b.addPart({
+        instanceKey: 'tail', partId: tailId, parentKey: 'torso', socket: 'tail',
+        scale: [tailScale, tailScale, tailScale], seamFlare: 1.36,
+        opts: { length: tailLen, minPitch: -0.34, maxPitch: 0.20, naturalDroop: true }
+      });
+    }
+
+    var lm = b.build();
+    lm.isGiant = isGiant;
+    if (isGiant && lm.hasWings) {
+      lm.flightMode = 'glide';
+      lm.canFly = false;
+    }
+    return lm;
+  }
+
+  /**
+   * Generates a Genisle strictly matching the rules of each Evolutionary Stage:
+   * - Cell Stage -> ONLY Single Cell
+   * - Pre-Animal -> ONLY Translucent Pre-Animal Blob
+   * - Stages 1–4 -> ONLY Fish (no land animals until Stage 5!)
+   * - Stage 5    -> Advanced Fish & First Land Pioneers
+   * - Stage 6    -> Advanced Fish, Early Insects & Basic Land Amphibians
+   * - Stage 7    -> Advanced Fish, Better Insects & Advanced Land Animals
+   * - Stage 8    -> Peak Fish, Apex Insects & Advanced/Giant Land Animals
+   */
+  function generateForStage(stageKey, seed, opts) {
+    var o = opts || {};
+    var rng = seededRandom(seed || Math.floor(Math.random() * 1e9));
+    var sk = stageKey || 'stage_7';
+    var reqMode = o.mode || null;
+
+    // Enforce strict stage -> mode lock!
+    if (sk === 'cell') {
+      return generateSporeCreature(seed, Object.assign({}, o, { mode: 'cell', stage: sk, name: 'Cell Stage · Single Cell Genisle' }));
+    }
+    if (sk === 'pre_animal') {
+      return generateSporeCreature(seed, Object.assign({}, o, { mode: 'pre_animal', stage: sk, name: 'Pre-Animal · Translucent Blob' }));
+    }
+    if (sk === 'stage_1') {
+      return generateSporeCreature(seed, Object.assign({}, o, {
+        mode: 'fish', stage: sk, name: 'Stage 1 · Basic Fish Genisle',
+        fishTierMin: 1, fishTierMax: 1, hornId: null, sizeScale: o.sizeScale || 0.80
+      }));
+    }
+    if (sk === 'stage_2') {
+      return generateSporeCreature(seed, Object.assign({}, o, {
+        mode: 'fish', stage: sk, name: 'Stage 2 · Advanced Fish Genisle',
+        fishTierMin: 1, fishTierMax: 2, hornId: null, sizeScale: o.sizeScale || 0.90
+      }));
+    }
+    if (sk === 'stage_3') {
+      return generateSporeCreature(seed, Object.assign({}, o, {
+        mode: 'fish', stage: sk, name: 'Stage 3 · Crested Fish Genisle',
+        fishTierMin: 2, fishTierMax: 3, sizeScale: o.sizeScale || 1.00
+      }));
+    }
+    if (sk === 'stage_4') {
+      return generateSporeCreature(seed, Object.assign({}, o, {
+        mode: 'fish', stage: sk, name: 'Stage 4 · Apex Pelagic Fish Genisle',
+        fishTierMin: 3, fishTierMax: 4, sizeScale: o.sizeScale || 1.10
+      }));
+    }
+    if (sk === 'stage_5') {
+      var m5 = (reqMode === 'fish' || reqMode === 'land') ? reqMode : (rng() < 0.45 ? 'fish' : 'land');
+      if (m5 === 'fish') {
+        return generateSporeCreature(seed, Object.assign({}, o, {
+          mode: 'fish', stage: sk, name: 'Stage 5 · Lobe-Fin Fish Genisle', fishTierMin: 3, fishTierMax: 4
+        }));
+      }
+      return generateSporeCreature(seed, Object.assign({}, o, {
+        mode: 'land', stage: sk, name: 'Stage 5 · Land Pioneer Genisle', sizeScale: o.sizeScale || 0.72, legMode: 'quadruped',
+        bodyId: encodePartFromKeys('body', { archetype: 'amphibian_squat', posture: 'level_stride', crossSection: 'wide_armored', finish: 'smooth_coat' }),
+        neckId: null, earId: null, hornId: null, includeArms: false,
+        forelegId: encodePartFromKeys('leg', { archetype: 'reptile_sprawling', foot: 'three_toed_pad', pattern: 'solid', build: 'athletic' }),
+        hindlegId: encodePartFromKeys('leg', { archetype: 'reptile_sprawling', foot: 'three_toed_pad', pattern: 'solid', build: 'athletic' }),
+        tailId: encodePartFromKeys('tail', { archetype: 'shark_caudal', posture: 'level_straight', coating: 'finned_keel', lengthTier: 'medium' })
+      }));
+    }
+    if (sk === 'stage_6') {
+      var m6 = (reqMode === 'fish' || reqMode === 'insect' || reqMode === 'land') ? reqMode : (rng() < 0.30 ? 'fish' : (rng() < 0.50 ? 'insect' : 'land'));
+      if (m6 === 'fish') {
+        return generateSporeCreature(seed, Object.assign({}, o, { mode: 'fish', stage: sk, name: 'Stage 6 · Reef Fish Genisle', fishTierMin: 3, fishTierMax: 4 }));
+      }
+      if (m6 === 'insect') {
+        return generateSporeCreature(seed, Object.assign({}, o, { mode: 'insect', stage: sk, name: 'Stage 6 · Early Insect Genisle', legMode: 'insect6', sizeScale: o.sizeScale || 0.68 }));
+      }
+      return generateSporeCreature(seed, Object.assign({}, o, {
+        mode: 'land', stage: sk, name: 'Stage 6 · Basic Amphibian Genisle', sizeScale: o.sizeScale || 0.76, legMode: 'quadruped',
+        bodyId: encodePartFromKeys('body', { archetype: 'amphibian_squat', posture: 'level_stride', crossSection: 'rounded_barrel', finish: 'smooth_coat' }),
+        neckId: null, earId: null, includeArms: false,
+        forelegId: encodePartFromKeys('leg', { archetype: 'reptile_sprawling', foot: 'padded_paw', pattern: 'solid', build: 'athletic' }),
+        hindlegId: encodePartFromKeys('leg', { archetype: 'reptile_sprawling', foot: 'padded_paw', pattern: 'solid', build: 'athletic' })
+      }));
+    }
+    if (sk === 'stage_7') {
+      var m7 = (reqMode === 'fish' || reqMode === 'insect' || reqMode === 'land') ? reqMode : (rng() < 0.25 ? 'fish' : (rng() < 0.40 ? 'insect' : 'land'));
+      if (m7 === 'fish') {
+        return generateSporeCreature(seed, Object.assign({}, o, { mode: 'fish', stage: sk, name: 'Stage 7 · Advanced Fish Genisle', fishTierMin: 3, fishTierMax: 4 }));
+      }
+      if (m7 === 'insect') {
+        return generateSporeCreature(seed, Object.assign({}, o, { mode: 'insect', stage: sk, name: 'Stage 7 · Armored Insect Genisle', legMode: 'arachnid8', sizeScale: o.sizeScale || 0.78 }));
+      }
+      return generateSporeCreature(seed, Object.assign({}, o, { mode: 'land', stage: sk, name: 'Stage 7 · Land Genisle' }));
+    }
+    // Stage 8: Slightly more advanced fish, apex insects & advanced/giant land Genisles
+    var m8 = (reqMode === 'fish' || reqMode === 'insect' || reqMode === 'land') ? reqMode : (rng() < 0.35 ? 'fish' : (rng() < 0.45 ? 'insect' : 'land'));
+    if (m8 === 'fish') {
+      return generateSporeCreature(seed, Object.assign({}, o, {
+        mode: 'fish', stage: sk, name: 'Stage 8 · Apex Ocean Fish Genisle', fishTierMin: 3, fishTierMax: 4, sizeScale: o.sizeScale || 1.15
+      }));
+    }
+    if (m8 === 'insect') {
+      return generateSporeCreature(seed, Object.assign({}, o, { mode: 'insect', stage: sk, name: 'Stage 8 · Apex Arachnid Genisle', legMode: 'arachnid8', sizeScale: o.sizeScale || 0.84 }));
+    }
+    return generateSporeCreature(seed, Object.assign({}, o, { mode: 'land', stage: sk, name: 'Stage 8 · Apex Land Genisle' }));
+  }
+
+  // ==========================================================================
+  // 10. HIERARCHICAL 3D SKELETAL ANIMATION ENGINE + FLAT-SHADED 3D RENDERER
+  // ==========================================================================
+  var ANIMATIONS = ['idle', 'walking', 'running', 'digging', 'attacking', 'eating', 'sleeping', 'burrowing', 'flying', 'gliding'];
+
+  function smooth01(t) {
+    var c = clamp(t, 0, 1);
+    return c * c * (3 - 2 * c);
+  }
+
+  function makeLegPose(hipSwing, kneeBend, liftY, spreadZ, tuckFold) {
+    return {
+      hipSwing: hipSwing || 0,
+      kneeBend: kneeBend || 0,
+      liftY: liftY || 0,
+      spreadZ: spreadZ || 0,
+      tuckFold: tuckFold || 0
+    };
+  }
+
+  /**
+   * Computes a full hierarchical 3D pose state for any animation:
+   * 'idle' | 'walking' | 'running' | 'digging' | 'attacking' | 'eating' | 'sleeping'
+   */
+  function computeAnimationPose(animName, phase, model, opts) {
+    var o = opts || {};
+    var a = animName;
+    if (!a) {
+      if (o.sleeping) a = 'sleeping';
+      else if (o.grazing) a = 'eating';
+      else if (o.atkTimer > 0) a = 'attacking';
+      else if (o.walkAmp && o.walkAmp > 0.01) a = 'walking';
+      else a = 'idle';
+    }
+
+    var p = phase || 0;
+    var pose = {
+      animation: a,
+      bodyOffset: [0, 0, 0],
+      bodyPitch: 0,
+      bodyRoll: 0,
+      bodyYaw: 0,
+      breathe: Math.sin(p * 1.1) * 0.014,
+      neckPitch: 0,
+      neckYaw: 0,
+      headPitch: 0,
+      headYaw: 0,
+      tailPitch: 0,
+      tailYaw: Math.sin(p * 1.4) * 0.08,
+      legs: {
+        leg_fl: makeLegPose(0, 0, 0, 0, 0),
+        leg_fr: makeLegPose(0, 0, 0, 0, 0),
+        leg_bl: makeLegPose(0, 0, 0, 0, 0),
+        leg_br: makeLegPose(0, 0, 0, 0, 0)
+      },
+      arms: {
+        arm_l: { swingX: 0, swingZ: 0 },
+        arm_r: { swingX: 0, swingZ: 0 }
+      },
+      eyesClosed: false,
+      groundClamp: false,
+      burrowClipY: null,
+      swimWave: 0,
+      swimSpeed: 0,
+      shadowScale: [1.0, 1.0],
+      fx: null
+    };
+
+    var isFish = !!(model && (model.creatureMode === 'fish' || model.creatureMode === 'cell' || model.creatureMode === 'pre_animal'));
+    var isCell = !!(model && (model.creatureMode === 'cell' || model.creatureMode === 'pre_animal'));
+    var digWithArms = !!(model && (model.hasArms || model.isSmall || model.legMode === 'biped'));
+
+    // Fish & Cell swimming animations override walking/running/idle smoothly!
+    if (isFish && (a === 'idle' || a === 'walking' || a === 'running')) {
+      var swSpd = (a === 'running') ? 6.5 : (a === 'walking' ? 3.4 : 1.8);
+      var swAmp = (a === 'running') ? 0.16 : (a === 'walking' ? 0.095 : 0.045);
+      pose.swimWave = swAmp;
+      pose.swimSpeed = p * swSpd;
+      pose.bodyOffset[1] = Math.sin(p * 1.6) * 0.06;
+      pose.bodyRoll = Math.sin(p * swSpd) * (isCell ? 0.05 : 0.08);
+      pose.tailYaw = Math.sin(p * swSpd - 0.9) * (a === 'running' ? 0.62 : 0.36);
+      pose.arms.arm_l.swingX = Math.sin(p * swSpd * 0.8) * 0.25;
+      pose.arms.arm_r.swingX = -Math.sin(p * swSpd * 0.8) * 0.25;
+      pose.shadowScale = [0.85, 0.85];
+      pose.fx = { kind: 'swim_bubbles', phase: p * (a === 'running' ? 2.2 : 1.0) };
+      return pose;
+    }
+
+    // Periodic natural blink (~150ms every ~4.5s)
+    var blinkCycle = ((p * 0.28) % 1 + 1) % 1;
+    var naturalBlink = blinkCycle > 0.955;
+
+    if (a === 'idle') {
+      pose.breathe = Math.sin(p * 1.35) * 0.018;
+      pose.neckPitch = Math.sin(p * 0.65) * 0.035;
+      pose.neckYaw = Math.sin(p * 0.42) * 0.11;
+      pose.headYaw = Math.sin(p * 0.42 + 0.5) * 0.09;
+      pose.headPitch = Math.sin(p * 0.85) * 0.03;
+      pose.tailYaw = Math.sin(p * 1.7) * 0.14;
+      pose.tailPitch = Math.sin(p * 0.9) * 0.05;
+      pose.arms.arm_l.swingX = Math.sin(p * 1.2) * 0.06;
+      pose.arms.arm_r.swingX = -Math.sin(p * 1.2) * 0.06;
+      pose.eyesClosed = naturalBlink;
+      return pose;
+    }
+
+    if (a === 'walking') {
+      // Smooth 4-beat ungulate walk: FL(0) -> BR(PI*0.5) -> FR(PI) -> BL(PI*1.5)
+      // Small winged Genisles fold their wings neatly back while walking cleanly on their hind legs!
+      var w = p * 2.2;
+      var amp = o.walkAmp !== undefined ? o.walkAmp : 1.0;
+      var sFL = Math.sin(w);
+      var sFR = Math.sin(w + Math.PI);
+      var sBL = Math.sin(w + Math.PI * 1.35);
+      var sBR = Math.sin(w + Math.PI * 0.35);
+
+      pose.bodyOffset[1] = Math.abs(Math.sin(w)) * 0.042 * amp;
+      pose.bodyPitch = Math.sin(w * 2.0) * 0.022 * amp;
+      pose.bodyRoll = Math.sin(w) * 0.028 * amp;
+
+      pose.neckPitch = -0.05 + Math.sin(w * 2.0 - 0.6) * 0.055 * amp;
+      pose.neckYaw = Math.sin(w) * 0.04 * amp;
+      pose.headPitch = 0.04 - Math.sin(w * 2.0 - 0.9) * 0.04 * amp;
+
+      pose.legs.leg_fl = makeLegPose(sFL * 0.30 * amp, Math.max(0, Math.cos(w)) * 0.34 * amp, Math.max(0, Math.cos(w)) * 0.075 * amp, 0, 0);
+      pose.legs.leg_fr = makeLegPose(sFR * 0.30 * amp, Math.max(0, Math.cos(w + Math.PI)) * 0.34 * amp, Math.max(0, Math.cos(w + Math.PI)) * 0.075 * amp, 0, 0);
+      pose.legs.leg_bl = makeLegPose(sBL * 0.28 * amp, -Math.max(0, Math.cos(w + Math.PI * 1.35)) * 0.30 * amp, Math.max(0, Math.cos(w + Math.PI * 1.35)) * 0.07 * amp, 0, 0);
+      pose.legs.leg_br = makeLegPose(sBR * 0.28 * amp, -Math.max(0, Math.cos(w + Math.PI * 0.35)) * 0.30 * amp, Math.max(0, Math.cos(w + Math.PI * 0.35)) * 0.07 * amp, 0, 0);
+
+      if (model && model.hasWings) {
+        // Tuck/fold wings calmly downward-back while walking on land!
+        pose.arms.arm_l.swingX = -0.52 + Math.sin(w * 2.0) * 0.06;
+        pose.arms.arm_r.swingX =  0.52 - Math.sin(w * 2.0) * 0.06;
+        pose.arms.arm_l.swingZ = -0.22;
+        pose.arms.arm_r.swingZ = -0.22;
+      } else {
+        pose.arms.arm_l.swingZ = sFR * 0.26 * amp;
+        pose.arms.arm_r.swingZ = sFL * 0.26 * amp;
+      }
+      pose.tailYaw = Math.sin(w) * 0.22;
+      pose.tailPitch = 0.08 + Math.sin(w * 2.0) * 0.06;
+      pose.eyesClosed = naturalBlink;
+      return pose;
+    }
+
+    if (a === 'running') {
+      // Dynamic rotary ungulate gallop: front pair & hind pair surge with airborne suspension!
+      var r = p * 4.4;
+      var sFL = Math.sin(r);
+      var sFR = Math.sin(r + 0.42);
+      var sBL = Math.sin(r + Math.PI + 0.15);
+      var sBR = Math.sin(r + Math.PI + 0.58);
+
+      var bounce = Math.sin(r - 0.5);
+      pose.bodyOffset[0] = Math.cos(r) * 0.09;
+      pose.bodyOffset[1] = 0.11 + bounce * 0.13;
+      pose.bodyPitch = Math.cos(r - 0.35) * 0.14;
+      pose.bodyRoll = Math.sin(r) * 0.05;
+
+      // Outstretched forward aerodynamic neck during gallop
+      pose.neckPitch = -0.24 + Math.cos(r - 0.9) * 0.11;
+      pose.headPitch = 0.16 - Math.cos(r - 1.1) * 0.08;
+
+      pose.legs.leg_fl = makeLegPose(sFL * 0.58 + 0.08, Math.max(0, Math.cos(r)) * 0.62, Math.max(0, Math.cos(r)) * 0.16, 0, 0);
+      pose.legs.leg_fr = makeLegPose(sFR * 0.58 + 0.08, Math.max(0, Math.cos(r + 0.42)) * 0.62, Math.max(0, Math.cos(r + 0.42)) * 0.16, 0, 0);
+      pose.legs.leg_bl = makeLegPose(sBL * 0.60 - 0.06, -Math.max(0, Math.cos(r + Math.PI + 0.15)) * 0.52, Math.max(0, Math.cos(r + Math.PI + 0.15)) * 0.15, 0, 0);
+      pose.legs.leg_br = makeLegPose(sBR * 0.60 - 0.06, -Math.max(0, Math.cos(r + Math.PI + 0.58)) * 0.52, Math.max(0, Math.cos(r + Math.PI + 0.58)) * 0.15, 0, 0);
+
+      pose.arms.arm_l.swingX = Math.sin(r) * 0.45;
+      pose.arms.arm_r.swingX = -Math.sin(r) * 0.45;
+      pose.tailPitch = 0.42 + Math.sin(r) * 0.22;
+      pose.tailYaw = Math.cos(r) * 0.18;
+      var shScale = 1.0 - Math.max(0, bounce) * 0.16;
+      pose.shadowScale = [shScale * 1.08, shScale];
+      pose.fx = { kind: 'run_dust', phase: r };
+      return pose;
+    }
+
+    if (a === 'digging') {
+      // Fixed zero-smear digging! If the creature is small OR has arms/biped, it rapidly digs with BOTH arms/forepaws!
+      var d = p * (digWithArms ? 5.2 : 3.8);
+      var cyc = ((d / (Math.PI * 2)) % 1 + 1) % 1;
+      var kickStrength = 0;
+
+      if (digWithArms) {
+        // Rapid alternating two-armed / forepaw mole-style digging!
+        var armL = Math.sin(d);
+        var armR = Math.sin(d + Math.PI);
+        kickStrength = 0.55 + 0.45 * Math.abs(Math.cos(d));
+
+        pose.bodyOffset[1] = -0.04;
+        pose.bodyPitch = -0.22 - Math.sin(d * 2) * 0.04;
+        pose.bodyYaw = Math.sin(d) * 0.09;
+        pose.neckPitch = -0.36;
+        pose.headPitch = -0.18 + Math.sin(d * 2) * 0.06;
+
+        // Arms scoop rapidly downward & back; forelegs (if quadruped small creature) also alternate cleanly!
+        pose.arms.arm_l.swingZ = armL * 0.72 + 0.18;
+        pose.arms.arm_r.swingZ = armR * 0.72 + 0.18;
+        pose.arms.arm_l.swingX = 0.22 + Math.max(0, armL) * 0.28;
+        pose.arms.arm_r.swingX = -0.22 - Math.max(0, armR) * 0.28;
+
+        pose.legs.leg_fl = makeLegPose(armL * 0.46 + 0.12, Math.max(0, armL) * 0.48, Math.max(0, armL) * 0.12, -0.08, 0);
+        pose.legs.leg_fr = makeLegPose(armR * 0.46 + 0.12, Math.max(0, armR) * 0.48, Math.max(0, armR) * 0.12,  0.08, 0);
+        pose.legs.leg_bl = makeLegPose(-0.12, 0.04, 0, -0.06, 0);
+        pose.legs.leg_br = makeLegPose(-0.12, 0.04, 0,  0.06, 0);
+        pose.tailPitch = 0.22 + Math.sin(d * 2) * 0.12;
+        pose.tailYaw = Math.sin(d) * 0.24;
+        pose.fx = { kind: 'dig_dirt', phase: d, intensity: kickStrength, useArms: true };
+        return pose;
+      }
+
+      // Tall ungulate hoof-digging (lifted hoof arc — NEVER flattened/smeared across the ground!)
+      var pawSwing, pawKnee, pawLift;
+      if (cyc < 0.34) {
+        var u1 = smooth01(cyc / 0.34);
+        pawSwing = lerp(-0.24, 0.54, u1);
+        pawKnee = lerp(0.14, 0.56, u1);
+        pawLift = Math.sin(u1 * Math.PI) * 0.24;
+      } else if (cyc < 0.72) {
+        var u2 = smooth01((cyc - 0.34) / 0.38);
+        pawSwing = lerp(0.54, -0.32, u2);
+        pawKnee = lerp(0.56, 0.18, u2);
+        pawLift = 0.04;
+        kickStrength = Math.sin(u2 * Math.PI);
+      } else {
+        var u3 = smooth01((cyc - 0.72) / 0.28);
+        pawSwing = lerp(-0.32, -0.24, u3);
+        pawKnee = lerp(0.18, 0.14, u3);
+        pawLift = Math.sin(u3 * Math.PI) * 0.12;
+      }
+
+      pose.bodyOffset[0] = -0.04 - kickStrength * 0.03;
+      pose.bodyOffset[1] = -0.03;
+      pose.bodyPitch = -0.09 - kickStrength * 0.03;
+      pose.bodyYaw = 0.06 + kickStrength * 0.05;
+
+      pose.neckPitch = -0.56 - kickStrength * 0.05;
+      pose.neckYaw = -0.14;
+      pose.headPitch = -0.16 + Math.sin(d) * 0.05;
+      pose.headYaw = -0.08;
+
+      pose.legs.leg_fl = makeLegPose(pawSwing, pawKnee, pawLift, -0.06, 0);
+      pose.legs.leg_fr = makeLegPose(0.08, 0.04, 0, 0.10, 0);
+      pose.legs.leg_bl = makeLegPose(-0.10, 0.02, 0, -0.05, 0);
+      pose.legs.leg_br = makeLegPose(-0.08, 0.02, 0,  0.05, 0);
+      pose.tailPitch = 0.18 + kickStrength * 0.16;
+      pose.tailYaw = Math.sin(d * 1.5) * 0.25;
+      pose.fx = { kind: 'dig_dirt', phase: d, intensity: kickStrength, useArms: false };
+      return pose;
+    }
+
+    if (a === 'burrowing') {
+      // Burrowing animation for small creatures: rapidly digs with arms/paws, pitches nose-down,
+      // dives cleanly into an earthen burrow mound hole, shakes underground, then pops back out!
+      var bt = (((p * 0.42) % 1) + 1) % 1;
+      var scr = p * 7.5;
+      var sinkFrac = 0;
+      var moundScale = 1.0;
+      var pitchDown = 0;
+      var armDig = 0;
+
+      if (bt < 0.25) {
+        // Phase 1: Rapid furious scratching to open the burrow hole
+        var uB1 = smooth01(bt / 0.25);
+        pitchDown = lerp(-0.15, -0.58, uB1);
+        armDig = 1.0;
+        moundScale = lerp(0.35, 1.0, uB1);
+      } else if (bt < 0.52) {
+        // Phase 2: Dive nose-first underground into the burrow hole!
+        var uB2 = smooth01((bt - 0.25) / 0.27);
+        sinkFrac = uB2;
+        pitchDown = lerp(-0.58, -0.82, uB2);
+        armDig = 1.0 - uB2 * 0.4;
+      } else if (bt < 0.72) {
+        // Phase 3: Hidden underground (trembling dirt mound!)
+        sinkFrac = 1.05;
+        pitchDown = -0.35;
+        armDig = 0.2;
+      } else {
+        // Phase 4: Pop back up out of the burrow shaking off dirt!
+        var uB4 = smooth01((bt - 0.72) / 0.28);
+        sinkFrac = lerp(1.05, 0.0, uB4);
+        pitchDown = lerp(0.55, 0.0, uB4);
+        armDig = (1 - uB4) * 0.5;
+        pose.bodyRoll = Math.sin(uB4 * Math.PI * 5) * 0.18 * (1 - uB4);
+      }
+
+      var bH = (model && model.bounds) ? Math.max(0.75, model.bounds.size[1]) : 1.0;
+      pose.bodyOffset[1] = -sinkFrac * (bH * 1.05);
+      pose.bodyOffset[0] = (bt >= 0.25 && bt < 0.55) ? (sinkFrac * 0.22) : 0;
+      pose.bodyPitch = pitchDown;
+      pose.neckPitch = pitchDown * 0.35;
+      pose.headPitch = -0.10;
+
+      var sA = Math.sin(scr) * armDig;
+      var sB = Math.sin(scr + Math.PI) * armDig;
+      pose.arms.arm_l.swingZ = sA * 0.80 + 0.25;
+      pose.arms.arm_r.swingZ = sB * 0.80 + 0.25;
+      pose.legs.leg_fl = makeLegPose(sA * 0.55, Math.max(0, sA) * 0.5, Math.max(0, sA) * 0.12, -0.06, 0);
+      pose.legs.leg_fr = makeLegPose(sB * 0.55, Math.max(0, sB) * 0.5, Math.max(0, sB) * 0.12,  0.06, 0);
+      pose.legs.leg_bl = makeLegPose(-0.25 - sinkFrac * 0.35, 0.15, 0, 0, 0);
+      pose.legs.leg_br = makeLegPose(-0.25 - sinkFrac * 0.35, 0.15, 0, 0, 0);
+      pose.tailPitch = 0.20;
+      pose.burrowClipY = 0.01;
+      pose.shadowScale = [Math.max(0.2, 1.0 - sinkFrac * 0.75), Math.max(0.2, 1.0 - sinkFrac * 0.75)];
+      pose.fx = { kind: 'burrow_mound', phase: scr, cycle: bt, sink: sinkFrac, moundScale: moundScale };
+      return pose;
+    }
+
+    if (a === 'attacking') {
+      // Explosive horn-gore charge & upward head-thrust with dramatic windup + strike + recovery!
+      var tRaw = (o.atkTimer > 0 && o.atkTimer <= 1) ? (1 - o.atkTimer) : (((p * 0.78) % 1 + 1) % 1);
+      var surgeX = 0, surgeY = 0, bPitch = 0, nPitch = 0, hPitch = 0, strikeGlow = 0;
+      var flSwing = 0, flKnee = 0, frSwing = 0, frKnee = 0, blSwing = 0, brSwing = 0;
+
+      if (tRaw < 0.30) {
+        // 1. Tense Windup: coil back, lower head & aim twin ivory needle horns straight at target!
+        var uW = smooth01(tRaw / 0.30);
+        surgeX = lerp(0, -0.20, uW);
+        surgeY = lerp(0, -0.12, uW);
+        bPitch = lerp(0, -0.10, uW);
+        nPitch = lerp(0, -0.58, uW);
+        hPitch = lerp(0, 0.12, uW);
+        flSwing = lerp(0, 0.34, uW);
+        flKnee = lerp(0, 0.38, uW);
+        frSwing = lerp(0, 0.22, uW);
+        blSwing = lerp(0, -0.28, uW);
+        brSwing = lerp(0, -0.22, uW);
+      } else if (tRaw < 0.56) {
+        // 2. Explosive Lunge & Gore Thrust: surge forward, drive horns forward-upward into target!
+        var uS = smooth01((tRaw - 0.30) / 0.26);
+        surgeX = lerp(-0.20, 0.36, uS);
+        surgeY = Math.sin(uS * Math.PI) * 0.16;
+        bPitch = lerp(-0.10, 0.14, uS);
+        nPitch = lerp(-0.58, -0.12, uS);
+        hPitch = lerp(0.12, 0.22, uS);
+        flSwing = lerp(0.34, 0.60, uS);
+        flKnee = lerp(0.38, 0.52, Math.sin(uS * Math.PI));
+        frSwing = lerp(0.22, -0.32, uS);
+        blSwing = lerp(-0.28, -0.48, uS);
+        brSwing = lerp(-0.22, -0.42, uS);
+        strikeGlow = Math.sin(uS * Math.PI);
+      } else {
+        // 3. Recovery settle back into ready stance
+        var uR = smooth01((tRaw - 0.56) / 0.44);
+        surgeX = lerp(0.36, 0, uR);
+        surgeY = lerp(0, 0, uR);
+        bPitch = lerp(0.14, 0, uR);
+        nPitch = lerp(-0.12, 0, uR);
+        hPitch = lerp(0.22, 0, uR);
+        flSwing = lerp(0.60, 0, uR);
+        frSwing = lerp(-0.32, 0, uR);
+        blSwing = lerp(-0.48, 0, uR);
+        brSwing = lerp(-0.42, 0, uR);
+      }
+
+      pose.bodyOffset[0] = surgeX;
+      pose.bodyOffset[1] = surgeY;
+      pose.bodyPitch = bPitch;
+      pose.neckPitch = nPitch;
+      pose.headPitch = hPitch;
+      pose.legs.leg_fl = makeLegPose(flSwing, flKnee, Math.max(0, surgeY) * 0.7, -0.05, 0);
+      pose.legs.leg_fr = makeLegPose(frSwing, frKnee, Math.max(0, surgeY) * 0.4, 0.05, 0);
+      pose.legs.leg_bl = makeLegPose(blSwing, 0, 0, 0, 0);
+      pose.legs.leg_br = makeLegPose(brSwing, 0, 0, 0, 0);
+      pose.arms.arm_l.swingZ = flSwing * 1.2;
+      pose.arms.arm_r.swingZ = frSwing * 1.2;
+      pose.tailPitch = 0.52 * strikeGlow + 0.15;
+      pose.tailYaw = Math.sin(p * 8.0) * 0.22 * strikeGlow;
+      pose.fx = { kind: 'attack_gore', intensity: strikeGlow, phase: tRaw };
+      return pose;
+    }
+
+    if (a === 'eating') {
+      // Classic tall-ungulate grazing pose: front legs brace slightly wide/forward,
+      // long neck sweeps all the way down to the grass, head nibbles & munches rhythmically!
+      var e = p * 2.4;
+      var nibble = Math.sin(e * 2.6);
+      var chewSweep = Math.sin(e * 0.65);
+
+      pose.bodyOffset[1] = -0.18;
+      pose.bodyPitch = -0.20;
+
+      // Long neck dips deeply downward so the snout reaches right into the savanna grass!
+      pose.neckPitch = -1.24 + nibble * 0.06;
+      pose.neckYaw = chewSweep * 0.14;
+      pose.headPitch = 0.42 + nibble * 0.14;
+      pose.headYaw = Math.sin(e * 1.3) * 0.09;
+
+      // Braced wide giraffe/okapi grazing stance on front legs
+      pose.legs.leg_fl = makeLegPose(0.18, 0.06, 0, -0.18, 0);
+      pose.legs.leg_fr = makeLegPose(0.14, 0.06, 0,  0.18, 0);
+      pose.legs.leg_bl = makeLegPose(-0.08, 0, 0, -0.04, 0);
+      pose.legs.leg_br = makeLegPose(-0.06, 0, 0,  0.04, 0);
+
+      pose.arms.arm_l.swingZ = -0.25;
+      pose.arms.arm_r.swingZ = -0.25;
+      pose.tailYaw = Math.sin(p * 1.9) * 0.24;
+      pose.tailPitch = -0.05;
+      pose.eyesClosed = naturalBlink;
+      pose.groundClamp = true;
+      pose.fx = null;
+      return pose;
+    }
+
+    if (a === 'sleeping') {
+      // Grounded resting pose: torso lowers smoothly onto folded legs,
+      // neck curves gently down & to the side, eyes close, slow deep peaceful breathing, drifting Zzz!
+      var sl = p * 1.05;
+      var slowBreath = Math.sin(sl);
+      var legH = Math.max(0.75, (model && model.pivots && model.pivots.leg_fl) ? model.pivots.leg_fl[1] : 1.15);
+      var dropY = -(legH * 0.78);
+
+      pose.bodyOffset[1] = dropY + slowBreath * 0.018;
+      pose.bodyPitch = -0.06;
+      pose.bodyRoll = 0.11 + slowBreath * 0.015;
+      pose.breathe = slowBreath * 0.028;
+
+      // Long neck curls gently low and sideways into a peaceful curled rest
+      pose.neckPitch = -0.78 + slowBreath * 0.025;
+      pose.neckYaw = 0.38;
+      pose.headPitch = 0.32 + slowBreath * 0.018;
+      pose.headYaw = 0.24;
+
+      // All 4 legs fold neatly underneath the lowered torso right onto the ground!
+      pose.legs.leg_fl = makeLegPose(0.32, 0, 0, -0.10, 1.0);
+      pose.legs.leg_fr = makeLegPose(0.26, 0, 0,  0.10, 1.0);
+      pose.legs.leg_bl = makeLegPose(-0.24, 0, 0, -0.10, 1.0);
+      pose.legs.leg_br = makeLegPose(-0.28, 0, 0,  0.10, 1.0);
+
+      pose.arms.arm_l.swingX = -0.35;
+      pose.arms.arm_r.swingX = 0.35;
+      pose.tailPitch = -0.22;
+      pose.tailYaw = 0.18;
+      pose.eyesClosed = true;
+      pose.groundClamp = true;
+      pose.shadowScale = [1.18, 1.24];
+      pose.fx = { kind: 'sleep_zzz', phase: p };
+      return pose;
+    }
+
+    if (a === 'flying' || a === 'gliding') {
+      // Biomechanical flight rule:
+      // - If TOO BIG / GIANT (flightMode === 'glide' or explicit 'gliding'), soar in a wide-wing thermal GLIDE!
+      // - If SMALL ENOUGH (flightMode === 'fly'), perform full rapid flapping FLIGHT!
+      var forceGlide = (a === 'gliding') || (model && (model.flightMode === 'glide' || model.isGiant || model.sizeScale > 1.15));
+      var scF = (model && model.sizeScale) ? model.sizeScale : 1.0;
+
+      if (forceGlide) {
+        // Majestic wide-winged thermal glide (too heavy for sustained flapping!)
+        var gl = p * 1.15;
+        var thermalLift = Math.sin(gl) * 0.16 * scF;
+        pose.animation = 'gliding';
+        pose.bodyOffset[1] = 0.56 * scF + thermalLift;
+        pose.bodyPitch = -0.10 + Math.cos(gl) * 0.07;
+        pose.bodyRoll = Math.sin(gl * 0.72) * 0.20;
+        pose.neckPitch = -0.22 + Math.cos(gl) * 0.04;
+        pose.headPitch = 0.14;
+
+        // Wide locked wings in shallow soaring dihedral with subtle wingtip flex!
+        var tipFlex = Math.sin(gl) * 0.07;
+        pose.arms.arm_l.swingX =  0.14 + tipFlex;
+        pose.arms.arm_r.swingX = -0.14 - tipFlex;
+        pose.arms.arm_l.swingZ = -0.08;
+        pose.arms.arm_r.swingZ = -0.08;
+
+        // Legs swept aerodynamically backward during soaring glide
+        pose.legs.leg_fl = makeLegPose(-0.68, 0.45, 0, 0, 0);
+        pose.legs.leg_fr = makeLegPose(-0.68, 0.45, 0, 0, 0);
+        pose.legs.leg_bl = makeLegPose(-0.74, 0.36, 0, 0, 0);
+        pose.legs.leg_br = makeLegPose(-0.74, 0.36, 0, 0, 0);
+
+        pose.tailPitch = 0.06 + Math.cos(gl) * 0.05;
+        pose.tailYaw = Math.sin(gl * 0.72) * 0.14;
+        pose.shadowScale = [0.64, 0.58];
+        pose.fx = { kind: 'glide_wind', phase: p * 1.6 };
+        return pose;
+      }
+
+      // Active Flapping Flight for small / agile winged Genisles!
+      var flSpd = (model && model.creatureMode === 'insect') ? 10.5 : 5.6;
+      var fl = p * flSpd;
+      var flapSin = Math.sin(fl);
+      var liftBob = Math.sin(fl - 0.85) * 0.16 * scF; // body surges UP right after each downstroke!
+
+      pose.animation = 'flying';
+      pose.bodyOffset[1] = 0.78 * scF + liftBob;
+      pose.bodyPitch = -0.14 + Math.cos(fl) * 0.09;
+      pose.bodyRoll = Math.sin(p * 1.3) * 0.12;
+      pose.neckPitch = -0.28 + Math.cos(fl - 0.4) * 0.06;
+      pose.headPitch = 0.20;
+
+      // Full-stroke flapping wings (+X rolls wingtip up/down cleanly on both sides!)
+      var flapAmp = (model && model.creatureMode === 'insect') ? 0.72 : 0.88;
+      pose.arms.arm_l.swingX =  flapSin * flapAmp;
+      pose.arms.arm_r.swingX = -flapSin * flapAmp;
+      pose.arms.arm_l.swingZ = Math.cos(fl) * 0.20;
+      pose.arms.arm_r.swingZ = Math.cos(fl) * 0.20;
+
+      // Tucked aerodynamic hind legs trailing neatly beneath the body!
+      pose.legs.leg_fl = makeLegPose(-0.72, 0.58, 0, 0, 0);
+      pose.legs.leg_fr = makeLegPose(-0.72, 0.58, 0, 0, 0);
+      pose.legs.leg_bl = makeLegPose(-0.82, 0.52, 0, 0, 0);
+      pose.legs.leg_br = makeLegPose(-0.82, 0.52, 0, 0, 0);
+
+      pose.tailPitch = 0.10 - Math.sin(fl - 0.6) * 0.12;
+      pose.tailYaw = Math.sin(p * 1.3) * 0.16;
+      pose.shadowScale = [0.56, 0.50];
+      pose.fx = { kind: 'fly_wind', phase: p * 2.4 };
+      return pose;
+    }
+
+    return pose;
+  }
+
+  // Reusable scalar scratch buffer for zero-allocation hierarchical bone deformation
+  var _defOut = new Float32Array(3);
+
+  function rotEulerInPlace(x, y, z, rx, ry, rz, out) {
+    if (rx) {
+      var cx = Math.cos(rx), sx = Math.sin(rx);
+      var y1 = y * cx - z * sx;
+      var z1 = y * sx + z * cx;
+      y = y1; z = z1;
+    }
+    if (ry) {
+      var cy = Math.cos(ry), sy = Math.sin(ry);
+      var x2 = x * cy + z * sy;
+      var z2 = -x * sy + z * cy;
+      x = x2; z = z2;
+    }
+    if (rz) {
+      var cz = Math.cos(rz), sz = Math.sin(rz);
+      var x3 = x * cz - y * sz;
+      var y3 = x * sz + y * cz;
+      x = x3; y = y3;
+    }
+    out[0] = x; out[1] = y; out[2] = z;
+  }
+
+  /**
+   * Zero-allocation hierarchical bone deformation writing directly into `out` (Float32Array[3]).
+   * Produces 100% identical vertex coordinates with zero per-vertex array allocations!
+   */
+  function deformVertexInto(pt, bone, pivots, pose, out) {
+    var px = pt[0], py = pt[1], pz = pt[2];
+    var bodyPiv = pivots.body;
+
+    // 1. Local hierarchical bone deformation
+    if (bone === 'body') {
+      var dyB = py - bodyPiv[1];
+      if (dyB > -0.25) {
+        py += pose.breathe * smooth01((dyB + 0.25) / 0.55);
+      }
+    } else if (bone === 'neck') {
+      var nkPiv = pivots.neck;
+      var hdPiv = pivots.head;
+      var span = Math.max(0.28, (hdPiv[1] - nkPiv[1]) * 0.52);
+      var wN = smooth01((py - (nkPiv[1] - 0.14)) / span);
+      rotEulerInPlace(px - nkPiv[0], py - nkPiv[1], pz - nkPiv[2], 0, pose.neckYaw * wN, pose.neckPitch * wN, out);
+      px = nkPiv[0] + out[0];
+      py = nkPiv[1] + out[1] + pose.breathe * (1 - wN * 0.6);
+      pz = nkPiv[2] + out[2];
+    } else if (bone === 'head') {
+      var hPiv = pivots.head;
+      rotEulerInPlace(px - hPiv[0], py - hPiv[1], pz - hPiv[2], 0, pose.headYaw, pose.headPitch, out);
+      var lhx = hPiv[0] + out[0], lhy = hPiv[1] + out[1], lhz = hPiv[2] + out[2];
+      var nPiv = pivots.neck;
+      rotEulerInPlace(lhx - nPiv[0], lhy - nPiv[1], lhz - nPiv[2], 0, pose.neckYaw, pose.neckPitch, out);
+      px = nPiv[0] + out[0];
+      py = nPiv[1] + out[1] + pose.breathe * 0.4;
+      pz = nPiv[2] + out[2];
+    } else if (bone === 'tail') {
+      var tPiv = pivots.tail;
+      var tdx = px - tPiv[0], tdy = py - tPiv[1], tdz = pz - tPiv[2];
+      var wT = smooth01(Math.sqrt(tdx * tdx + tdy * tdy + tdz * tdz) / 0.08);
+      rotEulerInPlace(tdx, tdy, tdz, 0, pose.tailYaw * wT, pose.tailPitch * wT, out);
+      px = tPiv[0] + out[0]; py = tPiv[1] + out[1]; pz = tPiv[2] + out[2];
+    } else if (bone === 'leg_fl' || bone === 'leg_fr' || bone === 'leg_bl' || bone === 'leg_br') {
+      var lp = pivots[bone] || bodyPiv;
+      var legPose = pose.legs[bone];
+      var legH = Math.max(0.45, lp[1]);
+      var rlx = px - lp[0], rly = py - lp[1], rlz = pz - lp[2];
+      var dFrac = clamp(-rly / legH, 0, 1);
+      var wHip = smooth01(dFrac / 0.24);
+
+      if (legPose.tuckFold > 0.001) {
+        var tf = legPose.tuckFold * wHip;
+        var isFront = (bone === 'leg_fl' || bone === 'leg_fr');
+        var sideSign = (bone === 'leg_fr' || bone === 'leg_br') ? 1 : -1;
+        rly = lerp(rly, -0.22 * legH * dFrac, tf);
+        rlx += (isFront ? 0.22 : -0.14) * Math.sin(dFrac * Math.PI) * tf;
+        rlz += sideSign * 0.05 * tf;
+        px = lp[0] + rlx; py = lp[1] + rly; pz = lp[2] + rlz;
+      } else {
+        if (Math.abs(legPose.kneeBend) > 0.001 && dFrac > 0.46) {
+          var kpY = lp[1] - legH * 0.46;
+          var wKnee = smooth01((dFrac - 0.46) / 0.22);
+          rotEulerInPlace(px - lp[0], py - kpY, pz - lp[2], 0, 0, legPose.kneeBend * wKnee, out);
+          px = lp[0] + out[0]; py = kpY + out[1]; pz = lp[2] + out[2];
+        }
+        rotEulerInPlace(px - lp[0], py - lp[1], pz - lp[2], legPose.spreadZ * wHip, 0, legPose.hipSwing * wHip, out);
+        px = lp[0] + out[0];
+        py = lp[1] + out[1] + legPose.liftY * wHip;
+        pz = lp[2] + out[2];
+      }
+    } else if (bone === 'arm_l' || bone === 'arm_r') {
+      var aPiv = pivots[bone] || bodyPiv;
+      var aPose = pose.arms[bone];
+      var adx = px - aPiv[0], ady = py - aPiv[1], adz = pz - aPiv[2];
+      var wA = smooth01(Math.sqrt(adx * adx + ady * ady + adz * adz) / 0.14);
+      rotEulerInPlace(adx, ady, adz, aPose.swingX * wA, 0, aPose.swingZ * wA, out);
+      px = aPiv[0] + out[0]; py = aPiv[1] + out[1]; pz = aPiv[2] + out[2];
+    }
+
+    // 2. Root body transform (inherits cleanly across every bone!)
+    if (pose.swimWave > 0.001) {
+      var swDist = (bodyPiv[0] - px);
+      pz += Math.sin(pose.swimSpeed - swDist * 3.4) * pose.swimWave * (0.45 + (swDist > 0 ? swDist : 0) * 0.9);
+    }
+    if (pose.bodyPitch || pose.bodyRoll || pose.bodyYaw) {
+      rotEulerInPlace(px - bodyPiv[0], py - bodyPiv[1], pz - bodyPiv[2], pose.bodyRoll, pose.bodyYaw, pose.bodyPitch, out);
+      px = bodyPiv[0] + out[0]; py = bodyPiv[1] + out[1]; pz = bodyPiv[2] + out[2];
+    }
+    px += pose.bodyOffset[0];
+    py += pose.bodyOffset[1];
+    pz += pose.bodyOffset[2];
+
+    if (pose.groundClamp && py < 0.0) {
+      py = 0.0;
+    }
+    out[0] = px; out[1] = py; out[2] = pz;
+    return out;
+  }
+
+  /**
+   * Deforms a single 3D vertex using the hierarchical pose state (zero seam tearing!).
+   */
+  function deformVertexWithPose(pt, bone, pivots, pose) {
+    deformVertexInto(pt, bone, pivots, pose, _defOut);
+    return [_defOut[0], _defOut[1], _defOut[2]];
+  }
+
+  /**
+   * Renders lightweight 3D-projected animation visual effects (digging dirt clods,
+   * attacking horn-gore sparks, eating grass wisps, sleeping floating Zzz, running dust).
+   */
+  function renderAnimationFx(ctx, model, pose, projectPoint, scale) {
+    var fx = pose.fx;
+    if (!fx) return;
+    ctx.save();
+
+    if (fx.kind === 'dig_dirt') {
+      // Dirt clods & earthy dust kicking backward from the digging arms/forepaws/hoof!
+      var digBone = fx.useArms ? (model.hasArms ? 'arm_l' : 'leg_fl') : 'leg_fl';
+      var digSrc = fx.useArms && model.hasArms ? [model.pivots.arm_l[0] + 0.14, 0.06, 0] : [model.pivots.leg_fl[0] + 0.06, 0.04, model.pivots.leg_fl[2]];
+      var hoofBase = deformVertexWithPose(digSrc, digBone, model.pivots, pose);
+      for (var i = 0; i < 8; i++) {
+        var age = (((fx.phase / (Math.PI * 2)) + i * 0.125) % 1 + 1) % 1;
+        var vx = -0.35 - (i % 3) * 0.15;
+        var vy = 0.48 + (i % 2) * 0.22;
+        var vz = ((i % 3) - 1) * 0.16;
+        var px = hoofBase[0] + vx * age;
+        var py = Math.max(0.02, hoofBase[1] + vy * age - 0.68 * age * age);
+        var pz = hoofBase[2] + vz * age;
+        var sp = projectPoint([px, py, pz]);
+        var rad = Math.max(2.4, (1 - age * 0.65) * (4.2 + (i % 3) * 1.8) * (scale / 140));
+        ctx.fillStyle = (i % 2 === 0)
+          ? ('rgba(92, 58, 32, ' + ((1 - age) * 0.94).toFixed(2) + ')')
+          : ('rgba(138, 94, 48, ' + ((1 - age) * 0.82).toFixed(2) + ')');
+        ctx.beginPath();
+        ctx.rect(sp.sx - rad, sp.sy - rad, rad * 2, rad * 1.7);
+        ctx.fill();
+      }
+    } else if (fx.kind === 'burrow_mound') {
+      // 3D earthen burrow mound + dark hole ring + flying dirt spray!
+      var mPos = projectPoint([model.bounds.center[0] + 0.15, 0.01, model.bounds.center[2]]);
+      var ms = (scale / 140) * fx.moundScale;
+      // Outer fresh soil rim
+      ctx.fillStyle = '#6b4728';
+      ctx.beginPath();
+      ctx.ellipse(mPos.sx, mPos.sy + 4 * ms, 46 * ms, 18 * ms, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Dark underground burrow opening
+      ctx.fillStyle = '#23170d';
+      ctx.beginPath();
+      ctx.ellipse(mPos.sx, mPos.sy + 2 * ms, 31 * ms, 11 * ms, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Flying dirt clods & underground tremor pebbles
+      for (var bi = 0; bi < 8; bi++) {
+        var bAge = (((fx.phase / (Math.PI * 2)) + bi * 0.13) % 1 + 1) % 1;
+        var bAng = (bi / 8) * Math.PI * 2;
+        var bPx = model.bounds.center[0] + 0.15 + Math.cos(bAng) * 0.35 * bAge;
+        var bPy = Math.max(0.02, 0.05 + (0.48 + (bi % 2) * 0.18) * bAge - 0.65 * bAge * bAge);
+        var bPz = model.bounds.center[2] + Math.sin(bAng) * 0.32 * bAge;
+        var bp = projectPoint([bPx, bPy, bPz]);
+        var bRad = Math.max(2.0, (1 - bAge * 0.6) * 4.5 * ms);
+        ctx.fillStyle = (bi % 2 === 0) ? 'rgba(92, 58, 32, 0.92)' : 'rgba(146, 102, 54, 0.85)';
+        ctx.fillRect(bp.sx - bRad, bp.sy - bRad, bRad * 2, bRad * 1.6);
+      }
+    } else if (fx.kind === 'swim_bubbles') {
+      // Rising aquatic bubbles for fish & cells
+      var bs = scale / 140;
+      for (var sb = 0; sb < 6; sb++) {
+        var st = (((fx.phase * 0.32) + sb * 0.17) % 1 + 1) % 1;
+        var bpt = projectPoint([model.bounds.center[0] - 0.15 - st * 0.55 + (sb % 3) * 0.22, model.bounds.center[1] + st * 0.85, ((sb % 3) - 1) * 0.18]);
+        var br = (2.2 + (sb % 3) * 1.4) * bs;
+        ctx.strokeStyle = 'rgba(224, 242, 254, ' + ((1 - st) * 0.72).toFixed(2) + ')';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(bpt.sx, bpt.sy, br, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else if (fx.kind === 'attack_gore' && fx.intensity > 0.06) {
+      // Dramatic ivory-gold horn-thrust crescent arcs & sparks bursting off the twin horn tips!
+      var tipPos = deformVertexWithPose(model.pivots.hornTip || [1.45, 2.35, 0], 'head', model.pivots, pose);
+      var tp = projectPoint(tipPos);
+      var alpha = clamp(fx.intensity * 0.95, 0, 1);
+      var arcR = (28 + fx.intensity * 26) * (scale / 140);
+      ctx.strokeStyle = 'rgba(254, 243, 199, ' + alpha.toFixed(2) + ')';
+      ctx.lineWidth = Math.max(2, 3.8 * (scale / 140));
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(tp.sx, tp.sy, arcR, Math.PI * 0.62, Math.PI * 1.42);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(251, 191, 36, ' + (alpha * 0.82).toFixed(2) + ')';
+      ctx.lineWidth = Math.max(1.4, 2.4 * (scale / 140));
+      ctx.beginPath();
+      ctx.arc(tp.sx - arcR * 0.28, tp.sy, arcR * 1.22, Math.PI * 0.68, Math.PI * 1.36);
+      ctx.stroke();
+
+      // Spark shards
+      for (var s = 0; s < 5; s++) {
+        var ang = Math.PI * (0.72 + s * 0.16);
+        var r1 = arcR * 0.75, r2 = arcR * (1.28 + (s % 2) * 0.25);
+        ctx.beginPath();
+        ctx.moveTo(tp.sx + Math.cos(ang) * r1, tp.sy + Math.sin(ang) * r1);
+        ctx.lineTo(tp.sx + Math.cos(ang) * r2, tp.sy + Math.sin(ang) * r2);
+        ctx.stroke();
+      }
+    } else if (fx.kind === 'sleep_zzz') {
+      // Peaceful floating Z z z drifting slowly upward from the resting head!
+      var headPos = deformVertexWithPose(model.pivots.head, 'head', model.pivots, pose);
+      var hp = projectPoint([headPos[0] + 0.15, headPos[1] + 0.28, headPos[2]]);
+      var zs = scale / 140;
+      ctx.font = 'bold ' + Math.round(14 * zs) + 'px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      for (var z = 0; z < 3; z++) {
+        var zt = (((fx.phase * 0.24) + z * 0.33) % 1 + 1) % 1;
+        var alphaZ = Math.sin(zt * Math.PI) * 0.92;
+        var ox = Math.sin(zt * Math.PI * 2 + z) * 9 * zs + zt * 14 * zs;
+        var oy = -zt * 54 * zs;
+        var scZ = 0.72 + zt * 0.55;
+        ctx.save();
+        ctx.translate(hp.sx + ox, hp.sy + oy);
+        ctx.scale(scZ, scZ);
+        ctx.fillStyle = 'rgba(241, 245, 249, ' + alphaZ.toFixed(2) + ')';
+        ctx.strokeStyle = 'rgba(30, 41, 59, ' + (alphaZ * 0.75).toFixed(2) + ')';
+        ctx.lineWidth = 2.4;
+        ctx.strokeText('Z', 0, 0);
+        ctx.fillText('Z', 0, 0);
+        ctx.restore();
+      }
+    } else if (fx.kind === 'fly_wind' || fx.kind === 'glide_wind') {
+      // Sweeping 3D aerodynamic wind-stream ribbons trailing past flying/gliding wingtips!
+      var ws = scale / 140;
+      var isGl = (fx.kind === 'glide_wind');
+      var streakCount = isGl ? 4 : 6;
+      ctx.lineCap = 'round';
+      for (var w = 0; w < streakCount; w++) {
+        var wt = (((fx.phase * 0.55) + w * (1 / streakCount)) % 1 + 1) % 1;
+        var sideZ = (w % 2 === 0 ? -1 : 1) * (0.45 + (w % 3) * 0.28) * (model.sizeScale || 1.0);
+        var wY = (model.pivots.body[1] + pose.bodyOffset[1]) + ((w % 3) - 1) * 0.22;
+        var xStart = model.bounds.center[0] + 0.55 - wt * 1.95;
+        var xEnd = xStart - (isGl ? 0.58 : 0.42);
+        var p1 = projectPoint([xStart, wY, sideZ]);
+        var p2 = projectPoint([xEnd, wY - (isGl ? 0.04 : 0.08), sideZ]);
+        var wAlpha = Math.sin(wt * Math.PI) * (isGl ? 0.52 : 0.62);
+        ctx.strokeStyle = 'rgba(241, 245, 249, ' + wAlpha.toFixed(2) + ')';
+        ctx.lineWidth = Math.max(1.2, (isGl ? 2.2 : 1.7) * ws);
+        ctx.beginPath();
+        ctx.moveTo(p1.sx, p1.sy);
+        ctx.lineTo(p2.sx, p2.sy);
+        ctx.stroke();
+      }
+    } else if (fx.kind === 'run_dust') {
+      // Golden savanna dust clouds trailing behind galloping hooves!
+      var hindBase = [model.pivots.leg_bl[0] - 0.18, 0.05, 0];
+      var rs = scale / 140;
+      for (var rd = 0; rd < 5; rd++) {
+        var rt = (((fx.phase / (Math.PI * 2)) + rd * 0.20) % 1 + 1) % 1;
+        var dp = projectPoint([hindBase[0] - rt * 0.75, 0.04 + rt * 0.26, ((rd % 3) - 1) * 0.18]);
+        var dRad = (4 + rt * 9) * rs;
+        ctx.fillStyle = 'rgba(186, 152, 74, ' + ((1 - rt) * 0.45).toFixed(2) + ')';
+        ctx.beginPath();
+        ctx.arc(dp.sx, dp.sy, dRad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  var AnimationEngine = {
+    ANIMATIONS: ANIMATIONS,
+    computePose: computeAnimationPose,
+    deformVertex: deformVertexWithPose
+  };
+
+  // Reusable scratch buffers for zero-GC 60fps Canvas 2D software projection (100% identical visuals!)
+  var _vCap = 0;
+  var _vStamp = null, _vBone = null;
+  var _vWx = null, _vWy = null, _vWz = null;
+  var _vSx = null, _vSy = null, _vPz = null;
+  var _renderSeq = 0;
+  var _triPool = [];
+  var _triDraw = [];
+
+  function ensureScratchVerts(n) {
+    if (n <= _vCap) return;
+    _vCap = Math.max(n + 256, _vCap * 2, 2048);
+    _vStamp = new Int32Array(_vCap);
+    _vBone = new Array(_vCap);
+    _vWx = new Float32Array(_vCap);
+    _vWy = new Float32Array(_vCap);
+    _vWz = new Float32Array(_vCap);
+    _vSx = new Float32Array(_vCap);
+    _vSy = new Float32Array(_vCap);
+    _vPz = new Float32Array(_vCap);
+  }
+
+  var AnimalRenderer = {
+    /**
+     * Projects and flat-shades a CreatureModel onto any HTML5 Canvas 2D context.
+     * Supports all animations ('idle', 'walking', 'running', 'digging',
+     * 'attacking', 'eating', 'sleeping', 'burrowing', 'flying', 'gliding'),
+     * 3D camera yaw/pitch/fov, directional flat shading, closed eyelids, action FX,
+     * wireframe, and seam-highlight debug!
+     */
+    renderCreatureToCanvas: function (ctx, model, opts) {
+      var o = opts || {};
+      var mesh = model.mesh;
+      var verts = mesh.vertices;
+      var faces = mesh.faces;
+
+      var cx = o.cx !== undefined ? o.cx : (ctx.canvas ? ctx.canvas.width * 0.5 : 256);
+      var cy = o.cy !== undefined ? o.cy : (ctx.canvas ? ctx.canvas.height * 0.78 : 360);
+      var scale = o.scale !== undefined ? o.scale : 135;
+      var yaw = o.yaw !== undefined ? o.yaw : 2.68;
+      var pitch = o.pitch !== undefined ? o.pitch : 0.34;
+      var fov = o.fov !== undefined ? o.fov : 9.0;
+      var phase = o.phase || 0;
+      var highlightSeams = !!o.highlightSeamBridges;
+      var wireframe = !!o.wireframe;
+
+      var pose = computeAnimationPose(o.animation, phase, model, o);
+      var eyelidCol = (model.palette && (model.palette.brow || model.palette.crown)) || '#7a462d';
+
+      var centerX = model.bounds.center[0];
+      var centerZ = model.bounds.center[2];
+
+      var cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+      var cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+
+      var sunDir = v3Norm(o.sunDir || [0.48, 0.76, -0.44]);
+      var sunX = sunDir[0], sunY = sunDir[1], sunZ = sunDir[2];
+
+      function projectPoint(pt) {
+        var x = pt[0] - centerX;
+        var y = pt[1];
+        var z = pt[2] - centerZ;
+
+        var rx = x * cosY - z * sinY;
+        var rz = x * sinY + z * cosY;
+
+        var ry = y * cosP - rz * sinP;
+        var rz2 = y * sinP + rz * cosP;
+
+        var persp = fov > 0 ? (fov / (fov - rz2)) : 1;
+        return {
+          sx: cx + rx * scale * persp,
+          sy: cy - ry * scale * persp,
+          z: rz2,
+          vx: rx, vy: ry, vz: rz2
+        };
+      }
+
+      // Ground contact shadow ellipse (tracks root X lunge and airborne gallop scale!)
+      if (o.groundShadow !== false) {
+        var shP = projectPoint([centerX + pose.bodyOffset[0] * 0.85, 0.01, centerZ + pose.bodyOffset[2] * 0.85]);
+        var shRx = (model.bounds.size[0] * 0.56) * scale * pose.shadowScale[0];
+        var shRy = (model.bounds.size[0] * 0.24) * scale * (0.45 + Math.abs(sinP) * 0.75) * pose.shadowScale[1];
+        if (shRx > 0.2 && shRy > 0.2) {
+          ctx.save();
+          ctx.fillStyle = o.shadowColor || 'rgba(42, 34, 20, 0.34)';
+          ctx.beginPath();
+          ctx.ellipse(shP.sx, shP.sy, shRx, shRy, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      // Per-vertex transform + projection cache: deforms & projects each shared vertex ONCE with ZERO allocations!
+      ensureScratchVerts(verts.length);
+      _renderSeq = (_renderSeq + 1) | 0;
+      if (_renderSeq <= 0) { _renderSeq = 1; _vStamp.fill(0); }
+      var seq = _renderSeq;
+      var pivots = model.pivots;
+
+      function ensureVert(vIdx, bone) {
+        if (_vStamp[vIdx] === seq && _vBone[vIdx] === bone) return;
+        deformVertexInto(verts[vIdx], bone, pivots, pose, _defOut);
+        var wx = _defOut[0], wy = _defOut[1], wz = _defOut[2];
+        var x = wx - centerX;
+        var z = wz - centerZ;
+        var rx = x * cosY - z * sinY;
+        var rz = x * sinY + z * cosY;
+        var ry = wy * cosP - rz * sinP;
+        var rz2 = wy * sinP + rz * cosP;
+        var persp = fov > 0 ? (fov / (fov - rz2)) : 1;
+        _vWx[vIdx] = wx; _vWy[vIdx] = wy; _vWz[vIdx] = wz;
+        _vSx[vIdx] = cx + rx * scale * persp;
+        _vSy[vIdx] = cy - ry * scale * persp;
+        _vPz[vIdx] = rz2;
+        _vStamp[vIdx] = seq;
+        _vBone[vIdx] = bone;
+      }
+
+      // Build animated flat-shaded triangle list into pooled objects (zero GC allocations per frame!)
+      var drawCount = 0;
+      var cullThresh = o.fastMode ? -0.25 : -0.001;
+      var doCull = o.backfaceCull !== false;
+      var clipY = pose.burrowClipY;
+      var eyesClosed = !!pose.eyesClosed;
+
+      for (var i = 0; i < faces.length; i++) {
+        var f = faces[i];
+        if (eyesClosed && f.zone === 'eye_glint') continue;
+
+        var ia = f.a, ib = f.b, ic = f.c, fb = f.bone;
+        ensureVert(ia, fb);
+        ensureVert(ib, fb);
+        ensureVert(ic, fb);
+
+        var way = _vWy[ia], wby = _vWy[ib], wcy = _vWy[ic];
+        if (clipY !== null && way < clipY && wby < clipY && wcy < clipY) continue;
+
+        var sax = _vSx[ia], say = _vSy[ia];
+        var sbx = _vSx[ib], sby = _vSy[ib];
+        var scx = _vSx[ic], scy = _vSy[ic];
+
+        var cross2D = (sbx - sax) * (scy - say) - (sby - say) * (scx - sax);
+        if (doCull && cross2D >= cullThresh) continue;
+
+        var wax = _vWx[ia], waz = _vWz[ia];
+        var e1x = _vWx[ib] - wax, e1y = wby - way, e1z = _vWz[ib] - waz;
+        var e2x = _vWx[ic] - wax, e2y = wcy - way, e2z = _vWz[ic] - waz;
+        var nx = e1y * e2z - e1z * e2y;
+        var ny = e1z * e2x - e1x * e2z;
+        var nz = e1x * e2y - e1y * e2x;
+        var nLen = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+        nx /= nLen; ny /= nLen; nz /= nLen;
+
+        var baseCol = (eyesClosed && f.zone === 'eye_iris') ? eyelidCol : f.color;
+        var shadeCol;
+
+        if (highlightSeams && f.isSeam) {
+          shadeCol = '#22d3ee';
+        } else if (f.unlit && !eyesClosed) {
+          shadeCol = baseCol;
+        } else {
+          var ndl = nx * sunX + ny * sunY + nz * sunZ;
+          var skyBounce = ny * 0.5 + 0.5;
+          if (skyBounce < 0) skyBounce = 0; else if (skyBounce > 1) skyBounce = 1;
+          var light = 0.65 + (ndl > 0 ? ndl * 0.44 : ndl * 0.10) + skyBounce * 0.14;
+          if (f.spec > 0 && !eyesClosed && ndl > 0.35) {
+            light += Math.pow(ndl, 6) * f.spec * 0.55;
+          }
+          if (light < 0.48) light = 0.48; else if (light > 1.26) light = 1.26;
+          if (!f._rgb || baseCol !== f._rgbHex) {
+            f._rgb = hexToRgb(baseCol);
+            f._rgbHex = baseCol;
+            f._shadeLut = new Array(25);
+          }
+          var lBin = ((light - 0.48) * 30.7692) | 0;
+          if (lBin < 0) lBin = 0; else if (lBin > 24) lBin = 24;
+          shadeCol = f._shadeLut[lBin];
+          if (!shadeCol) {
+            var qLight = 0.48 + lBin * 0.0325;
+            var fr = (f._rgb[0] * qLight) | 0; if (fr > 255) fr = 255;
+            var fg = (f._rgb[1] * qLight) | 0; if (fg > 255) fg = 255;
+            var fbl = (f._rgb[2] * qLight) | 0; if (fbl > 255) fbl = 255;
+            shadeCol = 'rgb(' + fr + ',' + fg + ',' + fbl + ')';
+            f._shadeLut[lBin] = shadeCol;
+          }
+        }
+
+        var alpha = (f.alpha !== undefined) ? f.alpha : 1.0;
+        var avgZ = (_vPz[ia] + _vPz[ib] + _vPz[ic]) * 0.333333;
+        if (f.zone === 'eye_glint') avgZ += 0.012;
+        else if (f.zone === 'eye_iris') avgZ += 0.006;
+        if (alpha < 0.99) avgZ += 0.35;
+
+        var slot = _triPool[drawCount];
+        if (!slot) {
+          slot = { ax: 0, ay: 0, bx: 0, by: 0, cx: 0, cy: 0, z: 0, color: '', alpha: 1, isSeam: false };
+          _triPool[drawCount] = slot;
+        }
+        slot.ax = sax; slot.ay = say;
+        slot.bx = sbx; slot.by = sby;
+        slot.cx = scx; slot.cy = scy;
+        slot.z = avgZ;
+        slot.color = shadeCol;
+        slot.alpha = alpha;
+        slot.isSeam = f.isSeam;
+        _triDraw[drawCount] = slot;
+        drawCount++;
+      }
+      _triDraw.length = drawCount;
+      _triDraw.sort(function (a, b) { return a.z - b.z; });
+
+      var doAntiSeamStroke = !wireframe && !o.fastMode && scale >= 44;
+      ctx.save();
+      if (wireframe || doAntiSeamStroke) ctx.lineJoin = 'round';
+      var lastAlpha = -1;
+      var lastFill = '';
+      for (var d = 0; d < drawCount; d++) {
+        var tri = _triDraw[d];
+        if (tri.alpha !== lastAlpha) {
+          ctx.globalAlpha = tri.alpha;
+          lastAlpha = tri.alpha;
+        }
+        if (tri.color !== lastFill) {
+          ctx.fillStyle = tri.color;
+          lastFill = tri.color;
+        }
+        ctx.beginPath();
+        ctx.moveTo(tri.ax, tri.ay);
+        ctx.lineTo(tri.bx, tri.by);
+        ctx.lineTo(tri.cx, tri.cy);
+        ctx.fill();
+
+        if (wireframe) {
+          ctx.closePath();
+          ctx.strokeStyle = tri.isSeam ? 'rgba(34,211,238,0.85)' : 'rgba(15,23,42,0.35)';
+          ctx.lineWidth = tri.isSeam ? 1.1 : 0.7;
+          ctx.stroke();
+        } else if (doAntiSeamStroke && tri.alpha >= 0.99) {
+          ctx.closePath();
+          ctx.strokeStyle = tri.color;
+          ctx.lineWidth = 0.65;
+          ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1.0;
+      ctx.restore();
+
+      // Render 3D world-space animation effects (dirt clods, attack arcs, grass, Zzz, run dust)
+      if (o.showAnimFx !== false && o.actionFx !== false && pose.fx) {
+        renderAnimationFx(ctx, model, pose, projectPoint, scale);
+      }
+
+      return {
+        animation: pose.animation,
+        trianglesDrawn: drawCount,
+        totalTriangles: faces.length,
+        seamTriangles: model.seamReport ? model.seamReport.bridgeTriangles : 0
+      };
+    }
+  };
+
+  // ==========================================================================
+  // 11. WAVEFRONT .OBJ EXPORTER & GENESIS ENGINE 3D ADAPTER
+  // ==========================================================================
+  function exportMeshToOBJ(mesh, name) {
+    var lines = ['# Exported from AnimalModels.js (' + (name || 'creature') + ')'];
+    lines.push('o ' + String(name || 'creature').replace(/\s+/g, '_'));
+    for (var i = 0; i < mesh.vertices.length; i++) {
+      var v = mesh.vertices[i];
+      lines.push('v ' + v[0].toFixed(5) + ' ' + v[1].toFixed(5) + ' ' + v[2].toFixed(5));
+    }
+    for (var f = 0; f < mesh.faces.length; f++) {
+      var fc = mesh.faces[f];
+      lines.push('f ' + (fc.a + 1) + ' ' + (fc.b + 1) + ' ' + (fc.c + 1));
+    }
+    return lines.join('\n');
+  }
+
+  /**
+   * Drop-in adapter for genesis_engine_3d_planetary_evolutionary_sandbox.html!
+   * Call `AnimalModels.renderForGenesisEngine(gCtx, dna, cx, cy, scale, yaw, pitch, phase, atkTimer, cMeta)`
+   * whenever `dna.sporeModel` is attached to a Genesis Engine creature.
+   */
+  function renderForGenesisEngine(gCtx, dna, cx, cy, scale, yaw, pitch, phase, atkTimer, cMeta) {
+    var model = (dna && dna.sporeModel) ? dna.sporeModel : getCachedReferenceCreature();
+    var ageScale = (cMeta && cMeta.ageScale) ? cMeta.ageScale : 1.0;
+    var s = scale * (dna && dna.size ? dna.size : 1.0) * ageScale * 15.5;
+    var anim = (cMeta && cMeta.animation) ? cMeta.animation
+             : (cMeta && cMeta.sleeping) ? 'sleeping'
+             : (atkTimer > 0) ? 'attacking'
+             : (cMeta && cMeta.digging) ? 'digging'
+             : (cMeta && cMeta.grazing) ? 'eating'
+             : (cMeta && cMeta.running) ? 'running'
+             : 'walking';
+    return AnimalRenderer.renderCreatureToCanvas(gCtx, model, {
+      cx: cx,
+      cy: cy + s * 0.42,
+      scale: s,
+      yaw: yaw !== undefined ? yaw : 2.68,
+      pitch: pitch !== undefined ? clamp(pitch, -0.5, 0.85) : 0.34,
+      phase: phase || 0,
+      animation: anim,
+      atkTimer: atkTimer || 0,
+      groundShadow: true
+    });
+  }
+
+  function createGenesisDnaFromModel(model) {
+    var m = model || buildReferenceCreature();
+    return {
+      name: m.name,
+      habitat: 'land',
+      diet: 'herbivore',
+      size: 1.45,
+      legs: 4,
+      hue: 217,
+      sat: 28,
+      light: 40,
+      accentHue: 22,
+      bodyProfile: 'giraffe_tall',
+      sporeModel: m,
+      partCount: m.parts.length,
+      seamReport: m.seamReport
+    };
+  }
+
+  var _cachedRef = null;
+  function getCachedReferenceCreature() {
+    if (!_cachedRef) _cachedRef = buildReferenceCreature();
+    return _cachedRef;
+  }
+
+  // ==========================================================================
+  // 12. PUBLIC EXPORTS
+  // ==========================================================================
+  return {
+    version: '2.1.0',
+    ANIMATIONS: ANIMATIONS,
+    EVOLUTION_STAGES: EVOLUTION_STAGES,
+    getStageInfo: getStageInfo,
+    isModeAllowedInStage: isModeAllowedInStage,
+    isBodyValidForMode: isBodyValidForMode,
+    AnimationEngine: AnimationEngine,
+    PartCatalog: PartCatalog,
+    GapFiller: GapFiller,
+    SporeCreatureBuilder: SporeCreatureBuilder,
+    AnimalRenderer: AnimalRenderer,
+    renderCreatureToCanvas: AnimalRenderer.renderCreatureToCanvas,
+    FEATURED_PARTS: FEATURED_PARTS,
+    generateRandomPalette: generateRandomPalette,
+    buildReferenceCreature: buildReferenceCreature,
+    buildReferenceMammal: buildReferenceMammal,
+    buildReferenceFish: buildReferenceFish,
+    buildReferenceInsect: buildReferenceInsect,
+    generateSporeCreature: generateSporeCreature,
+    generateForStage: generateForStage,
+    exportMeshToOBJ: exportMeshToOBJ,
+    renderForGenesisEngine: renderForGenesisEngine,
+    createGenesisDnaFromModel: createGenesisDnaFromModel,
+    get REFERENCE_CREATURE() { return getCachedReferenceCreature(); }
+  };
+}));

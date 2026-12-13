@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AnimalModels.js — 3D Genisle Studio (13,000 Parts + 8 Evolution Stages)</title>
+<style>
+  :root {
+    --bg: #111520;
+    --panel: #191f2e;
+    --panel-2: #222a3e;
+    --border: #313c57;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --green: #34d399;
+    --amber: #f59e0b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+  }
+  #stageWrap { flex: 1; position: relative; display: flex; flex-direction: column; min-width: 0; }
+  #viewport { width: 100%; height: 100%; display: block; cursor: grab; }
+  #viewport:active { cursor: grabbing; }
+  .hud-top {
+    position: absolute; top: 14px; left: 14px; right: 14px;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    pointer-events: none; gap: 10px;
+  }
+  .badge-card {
+    pointer-events: auto;
+    background: rgba(17, 21, 32, 0.88);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 14px;
+  }
+  .badge-card h1 { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 7px; }
+  .giant-pill {
+    display: none; font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 99px;
+    background: #f59e0b; color: #1c1917; letter-spacing: 0.05em;
+  }
+  .giant-pill.show { display: inline-block; }
+  .badge-card .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .stats-pill { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11.5px; line-height: 1.5; color: #cbd5e1; }
+  .stats-pill b { color: var(--accent); }
+  .stats-pill .ok { color: var(--green); }
+  .hud-bottom {
+    position: absolute; bottom: 14px; left: 14px;
+    background: rgba(17, 21, 32, 0.82);
+    border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 11px;
+    font-size: 12px; color: var(--muted); pointer-events: none;
+  }
+  .zoom-hud {
+    position: absolute; bottom: 14px; right: 14px;
+    display: flex; align-items: center; gap: 4px;
+    background: rgba(17, 21, 32, 0.88);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--border);
+    border-radius: 9px; padding: 5px 6px;
+  }
+  .zoom-hud button {
+    padding: 5px 10px; font-size: 13px; font-weight: 700; min-width: 32px;
+  }
+  .zoom-hud span {
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 12px; color: #e2e8f0; min-width: 48px; text-align: center; cursor: pointer;
+  }
+  #sidebar {
+    width: 348px; flex-shrink: 0;
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    overflow-y: auto; padding: 12px; gap: 10px;
+  }
+  .section {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px;
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .section-title {
+    font-size: 11px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.06em; color: var(--accent);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .stage-note {
+    font-size: 11px; color: #cbd5e1; line-height: 1.35;
+    background: rgba(15, 23, 42, 0.45); border-radius: 6px; padding: 5px 8px;
+  }
+  .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .btn-row-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .btn-row-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+  button, select {
+    background: #2b354f; color: var(--text);
+    border: 1px solid #3f4d70; border-radius: 7px;
+    padding: 7px 8px; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: background 0.14s, border-color 0.14s;
+  }
+  select { width: 100%; font-weight: 500; }
+  button:hover:not(:disabled) { background: #364363; border-color: var(--accent); }
+  button:disabled { opacity: 0.34; cursor: not-allowed; text-decoration: line-through; }
+  button.primary { background: #0284c7; border-color: #38bdf8; }
+  button.primary:hover { background: #0369a1; }
+  button.active { background: #0ea5e9; border-color: #7dd3fc; color: #08121f; }
+  button.mini { padding: 5px 4px; font-size: 11px; }
+  .part-row { display: flex; flex-direction: column; gap: 2px; }
+  .part-head { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; }
+  .part-head span { color: var(--muted); font-weight: 600; }
+  .part-head code { color: #e2e8f0; font-size: 11px; }
+  .part-desc { font-size: 10.5px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+  .color-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .color-item { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); }
+  .color-item input[type="color"] { width: 22px; height: 20px; border: none; background: none; cursor: pointer; }
+</style>
+</head>
+<body>
+  <div id="stageWrap">
+    <canvas id="viewport"></canvas>
+    <div class="hud-top">
+      <div class="badge-card">
+        <h1><span id="creatureTitle">Azure Spire-Strider</span><span id="giantBadge" class="giant-pill">GIANT 5%</span></h1>
+        <div class="sub" id="creatureSub">Solid Low-Poly 3D · Genisle Spore Engine + Seam Gap Filler</div>
+      </div>
+      <div class="badge-card stats-pill" id="statsReadout">Loading...</div>
+    </div>
+    <div class="hud-bottom">Drag to orbit 360° · Scroll or +/− to zoom · Keys 1–9 switch animations</div>
+    <div class="zoom-hud">
+      <button id="btnZoomOut" title="Zoom Out (-)">−</button>
+      <span id="zoomLabel" title="Click to reset zoom">100%</span>
+      <button id="btnZoomIn" title="Zoom In (+)">+</button>
+    </div>
+  </div>
+
+  <aside id="sidebar">
+    <!-- REPLICATED REFERENCE CREATURES -->
+    <div class="section">
+      <div class="section-title"><span>Replicated Reference Genisles</span><span id="totalBadge">13,000 parts</span></div>
+      <div class="btn-row">
+        <button id="btnRefStrider" class="primary">Strider (Ungulate)</button>
+        <button id="btnRefMammal">1 · Mammal (Shrew)</button>
+        <button id="btnRefFish">2 · Fish (Sailfish)</button>
+        <button id="btnRefInsect">3 · Insect (Spider)</button>
+      </div>
+    </div>
+
+    <!-- ANIMATIONS -->
+    <div class="section">
+      <div class="section-title"><span>Animations (Keys 1–9)</span><span id="animBadge">WALKING</span></div>
+      <div class="btn-row" id="animButtons">
+        <button data-anim="idle">1 · Idle</button>
+        <button data-anim="walking" class="active">2 · Walking</button>
+        <button data-anim="running">3 · Running</button>
+        <button data-anim="digging">4 · Digging</button>
+        <button data-anim="attacking">5 · Attacking</button>
+        <button data-anim="eating">6 · Eating</button>
+        <button data-anim="sleeping">7 · Sleeping</button>
+        <button data-anim="burrowing" id="btnBurrow">8 · Burrowing</button>
+        <button data-anim="flying" id="btnFly" style="grid-column:span 2;">9 · Flying / Gliding</button>
+      </div>
+      <div class="part-row">
+        <div class="part-head"><span>Animation Speed</span><code id="speedVal">1.00x</code></div>
+        <input type="range" id="rngSpeed" min="0.25" max="2.5" step="0.05" value="1.0">
+      </div>
+    </div>
+
+    <!-- STRICT EVOLUTION STAGE & MODE LOCKS -->
+    <div class="section">
+      <div class="section-title"><span>Evolution Stage &amp; Mode</span></div>
+      <select id="selStage"></select>
+      <div class="stage-note" id="stageNote"></div>
+      <div class="btn-row-5" id="modeButtons">
+        <button class="mini" data-mode="cell">Cell</button>
+        <button class="mini" data-mode="pre_animal">Blob</button>
+        <button class="mini" data-mode="fish">Fish</button>
+        <button class="mini" data-mode="insect">Insect</button>
+        <button class="mini active" data-mode="land">Land</button>
+      </div>
+      <div class="btn-row">
+        <button id="btnSpawnStage" class="primary">Spawn Stage Genisle</button>
+        <button id="btnRand">Random + Colors</button>
+      </div>
+      <div class="btn-row">
+        <button id="btnLegMode">Legs: 4 (Quad)</button>
+        <button id="btnWingsToggle">Wings: OFF</button>
+      </div>
+      <div class="btn-row-3">
+        <button class="mini active" id="btnFx">FX: ON</button>
+        <button class="mini" id="btnSeams">Seams: OFF</button>
+        <button class="mini" id="btnBg">BG: Auto</button>
+      </div>
+      <div class="btn-row">
+        <button class="mini" id="btnWire">Wireframe: OFF</button>
+        <button class="mini" id="btnObj">Export .OBJ</button>
+      </div>
+      <div class="part-row">
+        <div class="part-head"><span>Genisle Size (0.15x Tiny · Fly &le; 1.15x · up to 4.20x Colossal)</span><code id="sizeVal">1.00x</code></div>
+        <input type="range" id="rngSize" min="0.15" max="4.20" step="0.05" value="1.00">
+      </div>
+    </div>
+
+    <!-- SPORE PART MIXER -->
+    <div class="section">
+      <div class="section-title"><span>Genisle Part Mixer (0 = None)</span></div>
+      <div id="partControls" style="display:flex;flex-direction:column;gap:8px;"></div>
+    </div>
+
+    <!-- COAT & ACCENT COLORS -->
+    <div class="section">
+      <div class="section-title"><span>Coat &amp; Accent Colors</span><button class="mini" id="btnRandColors">Random Colors</button></div>
+      <div class="color-grid">
+        <label class="color-item"><input type="color" id="colPrimary" value="#4b5e7c">Body</label>
+        <label class="color-item"><input type="color" id="colSecondary" value="#8e98a6">Saddle</label>
+        <label class="color-item"><input type="color" id="colCrown" value="#94583b">Crown/Fin</label>
+        <label class="color-item"><input type="color" id="colStripe" value="#2a354d">Stripes</label>
+        <label class="color-item"><input type="color" id="colHorn" value="#ebe2c7">Horns</label>
+        <label class="color-item"><input type="color" id="colHoof" value="#3c2c23">Hooves</label>
+      </div>
+    </div>
+  </aside>
+
+<script src="animal_models.js"></script>
+<script>
+(function () {
+  var AM = window.AnimalModels;
+  var canvas = document.getElementById('viewport');
+  var ctx = canvas.getContext('2d');
+
+  var counts = AM.PartCatalog.getCategoryCounts();
+  document.getElementById('totalBadge').textContent = AM.PartCatalog.getTotalCount().toLocaleString() + ' parts';
+
+  // Build lists of valid body indices per mode so sliders & randomizer NEVER mix cell/fish/insect/land bodies!
+  var validBodyIdsByMode = { cell: [], pre_animal: [], fish: [], insect: [], land: [], biped: [] };
+  var bipedKeys = ['theropod_balanced', 'avian_keeled', 'primate_broad', 'antelope_sleek', 'canine_deepchest', 'ungulate_sloping'];
+  for (var bi = 1; bi <= counts.body; bi++) {
+    var bId = 'body_' + String(bi).padStart(4, '0');
+    var bd = AM.PartCatalog.getPartById(bId);
+    var ak = bd ? bd.params.archetype.key : '';
+    if (AM.isBodyValidForMode(bId, 'cell')) validBodyIdsByMode.cell.push(bi);
+    else if (AM.isBodyValidForMode(bId, 'pre_animal')) validBodyIdsByMode.pre_animal.push(bi);
+    else if (AM.isBodyValidForMode(bId, 'fish')) validBodyIdsByMode.fish.push(bi);
+    else if (AM.isBodyValidForMode(bId, 'insect')) validBodyIdsByMode.insect.push(bi);
+    else if (ak !== 'cetacean_torpedo') {
+      validBodyIdsByMode.land.push(bi);
+      if (bipedKeys.indexOf(ak) !== -1) validBodyIdsByMode.biped.push(bi);
+    }
+  }
+
+  function pickValidBodyIdx(mode, legMode) {
+    var list = (mode === 'land' && legMode === 'biped') ? validBodyIdsByMode.biped : (validBodyIdsByMode[mode] || validBodyIdsByMode.land);
+    return list[Math.floor(Math.random() * list.length)] || 1;
+  }
+
+  var selStage = document.getElementById('selStage');
+  AM.EVOLUTION_STAGES.forEach(function (st) {
+    var opt = document.createElement('option');
+    opt.value = st.key;
+    opt.textContent = st.label;
+    selStage.appendChild(opt);
+  });
+  selStage.value = 'stage_7';
+
+  var state = {
+    preset: 'ref_strider',
+    stageKey: 'stage_7',
+    creatureMode: 'land',
+    legMode: 'quadruped',
+    sizeScale: 1.0,
+    isGiant: false,
+    yaw: 2.68,
+    pitch: 0.34,
+    zoom: 1.0,
+    animation: 'walking',
+    animSpeed: 1.0,
+    showAnimFx: true,
+    phase: 0,
+    highlightSeams: false,
+    wireframe: false,
+    bgMode: 'auto',
+    seed: 101,
+    partIdx: { body: 1, neck: 1, head: 1, ear: 1, horn: 0, leg: 1, arm: 0, eye: 1, tail: 1 },
+    palette: {
+      primary: '#4b5e7c', secondary: '#8e98a6', chest: '#7d8897',
+      stripe: '#2a354d', crown: '#94583b', brow: '#7a462d',
+      horn: '#ebe2c7', hoof: '#3c2c23', eye: '#121726'
+    }
+  };
+
+  var currentModel = null;
+  function pad4(n) { return String(n).padStart(4, '0'); }
+
+  var PART_META = [
+    { key: 'body', label: 'Body',         allowZero: false },
+    { key: 'neck', label: 'Neck',         allowZero: true  },
+    { key: 'head', label: 'Head',         allowZero: false },
+    { key: 'ear',  label: 'Ears (80%)',   allowZero: true  },
+    { key: 'horn', label: 'Horns (30%)',  allowZero: true  },
+    { key: 'leg',  label: 'Legs',         allowZero: false },
+    { key: 'arm',  label: 'Arms / Wings', allowZero: true  },
+    { key: 'eye',  label: 'Eyes',         allowZero: false },
+    { key: 'tail', label: 'Tail',         allowZero: true  }
+  ];
+
+  function buildPartControls() {
+    var wrap = document.getElementById('partControls');
+    wrap.innerHTML = '';
+    PART_META.forEach(function (c) {
+      var max = counts[c.key] || 1;
+      var min = c.allowZero ? 0 : 1;
+      var row = document.createElement('div');
+      row.className = 'part-row';
+      row.innerHTML =
+        '<div class="part-head"><span>' + c.label + ' (' + min + '–' + max + ')</span><code id="id_' + c.key + '"></code></div>' +
+        '<input type="range" id="rng_' + c.key + '" min="' + min + '" max="' + max + '" value="' + state.partIdx[c.key] + '">' +
+        '<div class="part-desc" id="desc_' + c.key + '"></div>';
+      wrap.appendChild(row);
+      var rng = row.querySelector('input');
+      rng.addEventListener('input', function () {
+        var val = parseInt(rng.value, 10);
+        if (c.key === 'tail' && state.creatureMode === 'fish' && val === 0) { val = 1; rng.value = 1; }
+        // Snap Body slider strictly to a valid body for the current mode (so Fish never becomes Cell or Land!)
+        if (c.key === 'body') {
+          var vList = validBodyIdsByMode[state.creatureMode] || validBodyIdsByMode.land;
+          if (!AM.isBodyValidForMode('body_' + pad4(val), state.creatureMode)) {
+            var frac = (val - 1) / Math.max(1, counts.body - 1);
+            val = vList[Math.min(vList.length - 1, Math.floor(frac * vList.length))];
+            rng.value = val;
+          }
+        }
+        state.partIdx[c.key] = val;
+        if (c.key === 'arm' && state.creatureMode === 'land') {
+          state.legMode = val > 0 ? 'biped' : 'quadruped';
+        }
+        state.preset = 'custom';
+        rebuildCreature();
+      });
+    });
+  }
+
+  function setZoom(z) {
+    state.zoom = Math.max(0.25, Math.min(3.2, z));
+    document.getElementById('zoomLabel').textContent = Math.round(state.zoom * 100) + '%';
+  }
+
+  function syncColorInputs() {
+    var p = state.palette;
+    document.getElementById('colPrimary').value = p.primary || '#4b5e7c';
+    document.getElementById('colSecondary').value = p.secondary || '#8e98a6';
+    document.getElementById('colCrown').value = p.crown || '#94583b';
+    document.getElementById('colStripe').value = p.stripe || '#2a354d';
+    document.getElementById('colHorn').value = p.horn || '#ebe2c7';
+    document.getElementById('colHoof').value = p.hoof || '#3c2c23';
+  }
+
+  function syncPartReadouts() {
+    PART_META.forEach(function (c) {
+      var k = c.key;
+      var val = state.partIdx[k];
+      var rEl = document.getElementById('rng_' + k);
+      var idEl = document.getElementById('id_' + k);
+      var dEl = document.getElementById('desc_' + k);
+      if (k === 'tail') {
+        rEl.min = (state.creatureMode === 'fish') ? 1 : 0;
+        if (state.creatureMode === 'fish' && val === 0) { val = 1; state.partIdx.tail = 1; }
+      }
+      if (rEl) rEl.value = val;
+      if (val === 0) {
+        if (idEl) idEl.textContent = '0 (None)';
+        if (dEl) dEl.textContent = 'Disabled — 0 ' + c.label.toLowerCase();
+      } else {
+        var id = k + '_' + pad4(val);
+        var desc = AM.PartCatalog.getPartById(id);
+        if (idEl) idEl.textContent = id;
+        if (dEl && desc) dEl.textContent = desc.name;
+      }
+    });
+  }
+
+  function syncButtons() {
+    var stInfo = AM.getStageInfo(state.stageKey);
+    document.getElementById('stageNote').textContent = stInfo.desc;
+
+    var animBtns = document.querySelectorAll('#animButtons button[data-anim]');
+    for (var i = 0; i < animBtns.length; i++) {
+      animBtns[i].classList.toggle('active', animBtns[i].getAttribute('data-anim') === state.animation);
+    }
+    document.getElementById('animBadge').textContent = state.animation.toUpperCase();
+
+    var canBurrow = !!(currentModel && currentModel.canBurrow);
+    var bBur = document.getElementById('btnBurrow');
+    bBur.disabled = !canBurrow;
+    bBur.textContent = canBurrow ? '8 · Burrowing' : '8 · Burrow (Small)';
+    if (!canBurrow && state.animation === 'burrowing') state.animation = 'digging';
+
+    var fMode = currentModel ? currentModel.flightMode : 'none';
+    var bFly = document.getElementById('btnFly');
+    bFly.disabled = (fMode === 'none');
+    bFly.textContent = (fMode === 'fly')
+      ? '9 · Flying (Small — Fly & Walk!)'
+      : (fMode === 'glide')
+        ? '9 · Gliding (Too Big to Flap!)'
+        : '9 · Fly / Glide (Add Wings First)';
+    if (fMode === 'none' && (state.animation === 'flying' || state.animation === 'gliding')) {
+      state.animation = 'walking';
+    }
+    var activeAnimLabel = (state.animation === 'flying' && fMode === 'glide') ? 'GLIDING' : state.animation.toUpperCase();
+    document.getElementById('animBadge').textContent = activeAnimLabel;
+
+    var bWings = document.getElementById('btnWingsToggle');
+    var hasW = !!(currentModel && currentModel.hasWings);
+    bWings.textContent = hasW ? 'Wings: ON' : '+ Add Wings';
+    bWings.classList.toggle('active', hasW);
+    bWings.disabled = (state.creatureMode !== 'land' && state.creatureMode !== 'insect');
+
+    // Enforce strict stage -> allowed modes lock on mode buttons!
+    var mBtns = document.querySelectorAll('#modeButtons button[data-mode]');
+    for (var j = 0; j < mBtns.length; j++) {
+      var md = mBtns[j].getAttribute('data-mode');
+      var allowed = AM.isModeAllowedInStage(state.stageKey, md);
+      mBtns[j].disabled = !allowed;
+      mBtns[j].title = allowed ? ('Switch to ' + md + ' Genisles') : ('Not available in ' + stInfo.label);
+      mBtns[j].classList.toggle('active', allowed && md === state.creatureMode);
+    }
+
+    document.getElementById('btnLegMode').textContent =
+      state.legMode === 'biped' ? 'Legs: 2 Hind (Biped)' : 'Legs: 4 (Quad)';
+
+    var bFx = document.getElementById('btnFx');
+    bFx.textContent = 'FX: ' + (state.showAnimFx ? 'ON' : 'OFF');
+    bFx.classList.toggle('active', state.showAnimFx);
+
+    var bSeams = document.getElementById('btnSeams');
+    bSeams.textContent = 'Seams: ' + (state.highlightSeams ? 'ON' : 'OFF');
+    bSeams.classList.toggle('active', state.highlightSeams);
+
+    var bWire = document.getElementById('btnWire');
+    bWire.textContent = 'Wireframe: ' + (state.wireframe ? 'ON' : 'OFF');
+    bWire.classList.toggle('active', state.wireframe);
+
+    document.getElementById('btnBg').textContent = 'BG: ' + state.bgMode.charAt(0).toUpperCase() + state.bgMode.slice(1);
+    document.getElementById('rngSize').value = Math.min(4.20, Math.max(0.15, state.sizeScale));
+    document.getElementById('sizeVal').textContent = state.sizeScale.toFixed(2) + 'x';
+
+    var gPill = document.getElementById('giantBadge');
+    gPill.classList.toggle('show', !!(currentModel && currentModel.isGiant));
+  }
+
+  function rebuildCreature() {
+    var stInfo = AM.getStageInfo(state.stageKey);
+
+    if (state.preset === 'ref_strider') {
+      currentModel = AM.buildReferenceCreature({
+        primary: state.palette.primary, saddle: state.palette.secondary,
+        crown: state.palette.crown, stripe: state.palette.stripe,
+        horn: state.palette.horn, hoof: state.palette.hoof
+      });
+      state.stageKey = 'stage_7'; selStage.value = 'stage_7';
+      state.creatureMode = 'land';
+      document.getElementById('creatureTitle').textContent = 'Azure Spire-Strider (Genisle)';
+      document.getElementById('creatureSub').textContent = 'Solid Opaque 3D Replication · Stage 7 Land Genisle';
+    } else if (state.preset === 'ref_mammal') {
+      currentModel = AM.buildReferenceMammal(state.palette);
+      state.stageKey = 'stage_7'; selStage.value = 'stage_7';
+      state.creatureMode = 'land'; state.legMode = 'biped';
+      document.getElementById('creatureTitle').textContent = '1 · Russet Burrow-Shrew (Mammal Genisle)';
+      document.getElementById('creatureSub').textContent = 'Replicates Image #1 · Arm-Digging & Burrowing Ready';
+    } else if (state.preset === 'ref_fish') {
+      currentModel = AM.buildReferenceFish(state.palette);
+      state.stageKey = 'stage_3'; selStage.value = 'stage_3';
+      state.creatureMode = 'fish';
+      document.getElementById('creatureTitle').textContent = '2 · Coral-Crest Sailfish (Fish Genisle)';
+      document.getElementById('creatureSub').textContent = 'Replicates Image #2 · Stage 3 Sail-Crest Fish';
+    } else if (state.preset === 'ref_insect') {
+      currentModel = AM.buildReferenceInsect(state.palette);
+      state.stageKey = 'stage_7'; selStage.value = 'stage_7';
+      state.creatureMode = 'insect';
+      document.getElementById('creatureTitle').textContent = '3 · Savanna Spine-Weaver (Insect Genisle)';
+      document.getElementById('creatureSub').textContent = 'Replicates Image #3 (Right) · 8 Limbs & Burrowing Ready';
+    } else if (state.preset === 'stage') {
+      // Strictly spawn a Genisle valid for the selected Evolution Stage!
+      var reqM = AM.isModeAllowedInStage(state.stageKey, state.creatureMode) ? state.creatureMode : stInfo.allowedModes[0];
+      currentModel = AM.generateForStage(state.stageKey, state.seed, { mode: reqM });
+      state.creatureMode = currentModel.creatureMode;
+      state.sizeScale = currentModel.sizeScale;
+      state.palette = Object.assign({}, state.palette, currentModel.palette);
+      syncColorInputs();
+      if (currentModel.isGiant) setZoom(0.62); else if (state.zoom < 0.75) setZoom(1.0);
+      document.getElementById('creatureTitle').textContent = currentModel.name;
+      document.getElementById('creatureSub').textContent = stInfo.label + ' · Mode: ' + currentModel.creatureMode.toUpperCase();
+    } else {
+      // Custom mixer strictly locked to current stage's allowed modes & valid mode bodies!
+      if (!AM.isModeAllowedInStage(state.stageKey, state.creatureMode)) {
+        state.creatureMode = stInfo.allowedModes[0];
+      }
+      if (!AM.isBodyValidForMode('body_' + pad4(state.partIdx.body), state.creatureMode)) {
+        state.partIdx.body = pickValidBodyIdx(state.creatureMode);
+      }
+      // Pick a genuine hind leg archetype for hindlegId (never accidentally assign a fore/insect leg as a hind leg!)
+      var foreDesc = AM.PartCatalog.getPartById('leg_' + pad4(state.partIdx.leg));
+      var hindIdx = ((state.partIdx.leg + 119) % counts.leg) + 1;
+      for (var hi = 0; hi < 20; hi++) {
+        var hd = AM.PartCatalog.getPartById('leg_' + pad4(hindIdx));
+        if (hd && hd.params && hd.params.archetype && hd.params.archetype.kind === 'hind' &&
+            (state.creatureMode !== 'land' || (hd.params.archetype.key !== 'insect_jointed' && hd.params.archetype.key !== 'crab_armored'))) {
+          break;
+        }
+        hindIdx = ((hindIdx + 97) % counts.leg) + 1;
+      }
+      currentModel = AM.generateSporeCreature(state.seed, {
+        name: (state.isGiant ? 'GIANT ' : '') + stInfo.label.split('·')[0].trim() + ' · ' +
+              (state.creatureMode === 'pre_animal' ? 'Pre-Animal Blob' : (state.creatureMode.charAt(0).toUpperCase() + state.creatureMode.slice(1) + ' Genisle')),
+        mode: state.creatureMode,
+        stage: state.stageKey,
+        legMode: state.legMode,
+        isGiant: state.isGiant,
+        sizeScale: state.isGiant ? (state.sizeScale / 1.85) : state.sizeScale,
+        palette: state.palette,
+        bodyId: 'body_' + pad4(state.partIdx.body),
+        neckId: state.partIdx.neck > 0 ? ('neck_' + pad4(state.partIdx.neck)) : null,
+        headId: 'head_' + pad4(state.partIdx.head),
+        earId:  state.partIdx.ear  > 0 ? ('ear_'  + pad4(state.partIdx.ear))  : null,
+        hornId: state.partIdx.horn > 0 ? ('horn_' + pad4(state.partIdx.horn)) : null,
+        forelegId: 'leg_' + pad4(state.partIdx.leg),
+        hindlegId: 'leg_' + pad4(hindIdx),
+        includeArms: state.partIdx.arm > 0,
+        armId:  state.partIdx.arm  > 0 ? ('arm_'  + pad4(state.partIdx.arm))  : null,
+        eyeId:  'eye_' + pad4(state.partIdx.eye),
+        tailId: state.partIdx.tail > 0 ? ('tail_' + pad4(state.partIdx.tail)) : null
+      });
+      document.getElementById('creatureTitle').textContent = currentModel.name;
+      document.getElementById('creatureSub').textContent =
+        stInfo.label + ' · Legs: ' + currentModel.legMode +
+        (currentModel.canBurrow ? ' · Small (Arm-Dig & Burrow Ready)' : '');
+    }
+
+    syncPartReadouts();
+    syncButtons();
+    var sr = currentModel.seamReport;
+    document.getElementById('statsReadout').innerHTML =
+      'Mesh: <b>' + currentModel.mesh.vertices.length + '</b> verts · <b>' + currentModel.mesh.faces.length + '</b> tris<br>' +
+      'GapFiller: <b class="ok">' + sr.seamsFilled + '</b> seams · <b>' + sr.bridgeTriangles + '</b> bridge tris · gap=<b class="ok">' + sr.maxGapAfter + '</b>';
+  }
+
+  function setAnimation(name) {
+    if (name === 'burrowing' && (!currentModel || !currentModel.canBurrow)) return;
+    if ((name === 'flying' || name === 'gliding') && (!currentModel || currentModel.flightMode === 'none')) return;
+    state.animation = name;
+    state.phase = 0;
+    syncButtons();
+  }
+
+  // Stage dropdown change -> strictly locks modes & immediately spawns a valid stage Genisle!
+  selStage.addEventListener('change', function () {
+    state.stageKey = selStage.value;
+    var stInfo = AM.getStageInfo(state.stageKey);
+    if (!AM.isModeAllowedInStage(state.stageKey, state.creatureMode)) {
+      state.creatureMode = stInfo.allowedModes[0];
+    }
+    state.seed = Math.floor(Math.random() * 999999);
+    state.isGiant = false;
+    state.preset = 'stage';
+    rebuildCreature();
+  });
+
+  // Mode switcher (only allowed modes for the current stage are clickable!)
+  document.getElementById('modeButtons').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-mode]');
+    if (!btn || btn.disabled) return;
+    state.creatureMode = btn.getAttribute('data-mode');
+    state.seed = Math.floor(Math.random() * 999999);
+    state.palette = AM.generateRandomPalette(Math.random, state.creatureMode);
+    syncColorInputs();
+    state.partIdx.body = pickValidBodyIdx(state.creatureMode);
+    if (state.creatureMode === 'fish') state.partIdx.tail = Math.max(1, state.partIdx.tail);
+    state.isGiant = false;
+    state.preset = 'stage';
+    rebuildCreature();
+  });
+
+  // Preset buttons
+  document.getElementById('btnRefStrider').onclick = function () {
+    state.preset = 'ref_strider'; state.sizeScale = 1.0; state.isGiant = false; setZoom(1.0);
+    state.palette = { primary: '#4b5e7c', secondary: '#8e98a6', chest: '#7d8897', stripe: '#2a354d', crown: '#94583b', brow: '#7a462d', horn: '#ebe2c7', hoof: '#3c2c23', eye: '#121726' };
+    syncColorInputs(); rebuildCreature();
+  };
+  document.getElementById('btnRefMammal').onclick = function () {
+    state.preset = 'ref_mammal'; state.sizeScale = 0.72; state.isGiant = false; setZoom(1.1);
+    state.palette = { primary: '#543022', secondary: '#3b2016', chest: '#cfa484', stripe: '#2c1710', crown: '#47271b', brow: '#381e15', horn: '#ede2c2', hoof: '#2b1a13', eye: '#12141a' };
+    syncColorInputs(); rebuildCreature();
+  };
+  document.getElementById('btnRefFish').onclick = function () {
+    state.preset = 'ref_fish'; state.sizeScale = 1.0; state.isGiant = false; setZoom(1.0);
+    state.palette = { primary: '#925e62', secondary: '#93a5aa', chest: '#a5b5ba', crown: '#5f969e', stripe: '#1f5d69', brow: '#6f8187', horn: '#5f969e', hoof: '#1a4e58', eye: '#0e1522' };
+    syncColorInputs(); rebuildCreature();
+  };
+  document.getElementById('btnRefInsect').onclick = function () {
+    state.preset = 'ref_insect'; state.sizeScale = 0.78; state.isGiant = false; setZoom(1.0);
+    state.palette = { primary: '#837a52', secondary: '#9b9268', chest: '#736b47', stripe: '#3b3522', crown: '#474029', brow: '#36301f', horn: '#3a3320', hoof: '#2b2619', eye: '#111317' };
+    syncColorInputs(); rebuildCreature();
+  };
+
+  document.getElementById('btnSpawnStage').onclick = function () {
+    state.seed = Math.floor(Math.random() * 999999);
+    state.preset = 'stage';
+    rebuildCreature();
+  };
+
+  // Random Genisle + Random Colors (Strictly enforces mode bodies + 30% horns + 80% land ears + 5% GIANT!)
+  document.getElementById('btnRand').onclick = function () {
+    var stInfo = AM.getStageInfo(state.stageKey);
+    if (!AM.isModeAllowedInStage(state.stageKey, state.creatureMode)) {
+      state.creatureMode = stInfo.allowedModes[0];
+    }
+    state.preset = 'custom';
+    state.seed = Math.floor(Math.random() * 999999);
+    state.palette = AM.generateRandomPalette(Math.random, state.creatureMode);
+    syncColorInputs();
+
+    // 5% chance to evolve GIANT!
+    state.isGiant = (state.creatureMode !== 'cell' && state.creatureMode !== 'pre_animal' && Math.random() < 0.05);
+    var baseSz = (state.creatureMode === 'insect') ? 0.78 : (state.creatureMode === 'cell' || state.creatureMode === 'pre_animal' ? 0.85 : 1.0);
+    state.sizeScale = state.isGiant ? (baseSz * 1.85) : baseSz;
+    if (state.isGiant) setZoom(0.62); else if (state.zoom < 0.75) setZoom(1.0);
+
+    function pickFilteredIdx(cat, pred) {
+      var n = counts[cat];
+      for (var tries = 0; tries < 40; tries++) {
+        var idx = 1 + Math.floor(Math.random() * n);
+        var d = AM.PartCatalog.getPartById(cat + '_' + pad4(idx));
+        if (d && d.params && d.params.archetype && pred(d.params.archetype)) return idx;
+      }
+      return 1 + Math.floor(Math.random() * n);
+    }
+
+    // Roll arms first so land bipeds pick well-balanced bipedal bodies!
+    state.partIdx.arm = Math.random() < 0.26
+      ? (state.creatureMode === 'land'
+          ? pickFilteredIdx('arm', function (a) { return !a.isFin && a.key !== 'crab_pincer' && a.key !== 'mantis_scythe' && a.key !== 'insect_gossamer' && a.key !== 'tendril_whip'; })
+          : (1 + Math.floor(Math.random() * counts.arm)))
+      : 0;
+    if (state.creatureMode === 'land') {
+      state.legMode = state.partIdx.arm > 0 ? 'biped' : 'quadruped';
+    }
+    state.partIdx.body = pickValidBodyIdx(state.creatureMode, state.legMode);
+    state.partIdx.head = (state.creatureMode === 'land')
+      ? pickFilteredIdx('head', function (a) { return a.key !== 'shark_pointed' && a.key !== 'insect_mandible'; })
+      : (1 + Math.floor(Math.random() * counts.head));
+    state.partIdx.eye  = (state.creatureMode === 'land')
+      ? pickFilteredIdx('eye', function (a) { return a.key !== 'stalked_crab' && a.key !== 'insect_compound'; })
+      : (1 + Math.floor(Math.random() * counts.eye));
+    state.partIdx.leg  = (state.creatureMode === 'land')
+      ? pickFilteredIdx('leg', function (a) { return a.kind === 'fore' && a.key !== 'insect_jointed' && a.key !== 'crab_armored'; })
+      : (1 + Math.floor(Math.random() * counts.leg));
+    state.partIdx.neck = Math.random() < 0.22 ? 0 : (1 + Math.floor(Math.random() * counts.neck));
+    // 80% of land Genisles have realistic mammal ears!
+    state.partIdx.ear  = (state.creatureMode === 'land')
+      ? (Math.random() < 0.80 ? pickFilteredIdx('ear', function (a) { return a.key !== 'insect_antenna' && a.key !== 'fin_frill'; }) : 0)
+      : (state.creatureMode === 'insect' ? (1 + Math.floor(Math.random() * counts.ear)) : 0);
+    // Only 30% of Genisles have horns!
+    state.partIdx.horn = Math.random() < 0.30
+      ? pickFilteredIdx('horn', function (a) { return !a.dorsal; })
+      : 0;
+    // Fish ALWAYS keeps a tail; land skips shark/whale flukes & scorpion stingers!
+    state.partIdx.tail = (state.creatureMode === 'fish')
+      ? (1 + Math.floor(Math.random() * counts.tail))
+      : (Math.random() < 0.20 ? 0 : pickFilteredIdx('tail', function (a) { return !a.fluke && a.key !== 'scorpion_stinger'; }));
+    rebuildCreature();
+  };
+
+  document.getElementById('btnRandColors').onclick = function () {
+    state.palette = AM.generateRandomPalette(Math.random, state.creatureMode);
+    syncColorInputs();
+    rebuildCreature();
+  };
+
+  document.getElementById('btnLegMode').onclick = function () {
+    state.legMode = (state.legMode === 'biped') ? 'quadruped' : 'biped';
+    state.preset = 'custom';
+    rebuildCreature();
+  };
+
+  // Quick Wings toggle: equips feathered/bat/dragon/gossamer wings + 2 Hind Legs so you can immediately Fly/Glide & Walk!
+  document.getElementById('btnWingsToggle').onclick = function () {
+    var hasW = !!(currentModel && currentModel.hasWings);
+    state.preset = 'custom';
+    if (hasW) {
+      state.partIdx.arm = 0;
+      if (state.creatureMode === 'land') state.legMode = 'quadruped';
+      if (state.animation === 'flying' || state.animation === 'gliding') state.animation = 'walking';
+    } else {
+      // Feathered Wing (arm_0601), Bat Wing (arm_0701), Dragon Wing (arm_0801), Insect Gossamer Wing (arm_0901)
+      var wingChoices = (state.creatureMode === 'insect') ? [901, 915, 930] : [601, 701, 801];
+      state.partIdx.arm = wingChoices[Math.floor(Math.random() * wingChoices.length)];
+      if (state.creatureMode === 'land') state.legMode = 'biped';
+      state.animation = 'flying';
+    }
+    rebuildCreature();
+  };
+
+  document.getElementById('rngSize').addEventListener('input', function (e) {
+    state.sizeScale = parseFloat(e.target.value) || 1.0;
+    state.isGiant = state.sizeScale >= 1.70;
+    if (state.preset.indexOf('ref_') === 0 || state.preset === 'stage') state.preset = 'custom';
+    rebuildCreature();
+  });
+
+  // Zoom controls (+ / - / Reset / Keyboard / Wheel)
+  document.getElementById('btnZoomIn').onclick = function () { setZoom(state.zoom * 1.18); };
+  document.getElementById('btnZoomOut').onclick = function () { setZoom(state.zoom / 1.18); };
+  document.getElementById('zoomLabel').onclick = function () { setZoom(1.0); };
+
+  document.getElementById('animButtons').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-anim]');
+    if (btn && !btn.disabled) setAnimation(btn.getAttribute('data-anim'));
+  });
+  document.getElementById('rngSpeed').addEventListener('input', function (e) {
+    state.animSpeed = parseFloat(e.target.value) || 1.0;
+    document.getElementById('speedVal').textContent = state.animSpeed.toFixed(2) + 'x';
+  });
+  window.addEventListener('keydown', function (e) {
+    var map = { '1': 'idle', '2': 'walking', '3': 'running', '4': 'digging', '5': 'attacking', '6': 'eating', '7': 'sleeping', '8': 'burrowing', '9': 'flying' };
+    if (map[e.key]) setAnimation(map[e.key]);
+    else if (e.key === '+' || e.key === '=') setZoom(state.zoom * 1.15);
+    else if (e.key === '-' || e.key === '_') setZoom(state.zoom / 1.15);
+    else if (e.key === '0') setZoom(1.0);
+  });
+
+  document.getElementById('btnFx').onclick = function () { state.showAnimFx = !state.showAnimFx; syncButtons(); };
+  document.getElementById('btnSeams').onclick = function () { state.highlightSeams = !state.highlightSeams; syncButtons(); };
+  document.getElementById('btnWire').onclick = function () { state.wireframe = !state.wireframe; syncButtons(); };
+  document.getElementById('btnBg').onclick = function () {
+    var order = ['auto', 'savanna', 'ocean', 'dark'];
+    state.bgMode = order[(order.indexOf(state.bgMode) + 1) % order.length];
+    syncButtons();
+  };
+  document.getElementById('btnObj').onclick = function () {
+    if (!currentModel) return;
+    var blob = new Blob([currentModel.toOBJ()], { type: 'text/plain' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (currentModel.name || 'genisle').toLowerCase().replace(/[^a-z0-9]+/g, '_') + '.obj';
+    a.click();
+  };
+
+  [['colPrimary', 'primary'], ['colSecondary', 'secondary'], ['colCrown', 'crown'], ['colStripe', 'stripe'], ['colHorn', 'horn'], ['colHoof', 'hoof']].forEach(function (pair) {
+    document.getElementById(pair[0]).addEventListener('input', function (e) {
+      state.palette[pair[1]] = e.target.value;
+      rebuildCreature();
+    });
+  });
+
+  // Mouse orbit & wheel zoom
+  var dragging = false, lastX = 0, lastY = 0;
+  canvas.addEventListener('mousedown', function (e) { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+  window.addEventListener('mouseup', function () { dragging = false; });
+  window.addEventListener('mousemove', function (e) {
+    if (!dragging) return;
+    state.yaw += (e.clientX - lastX) * 0.008;
+    state.pitch = Math.max(-0.55, Math.min(1.05, state.pitch + (e.clientY - lastY) * 0.006));
+    lastX = e.clientX; lastY = e.clientY;
+  });
+  canvas.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    setZoom(state.zoom * (e.deltaY > 0 ? 0.90 : 1.11));
+  }, { passive: false });
+
+  function resize() {
+    var rect = canvas.parentElement.getBoundingClientRect();
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.max(300, Math.floor(rect.width * dpr));
+    canvas.height = Math.max(300, Math.floor(rect.height * dpr));
+  }
+  window.addEventListener('resize', resize);
+
+  var lastT = performance.now();
+  function frame(now) {
+    var dt = Math.min(0.05, (now - lastT) / 1000);
+    lastT = now;
+    state.phase += dt * 1.45 * state.animSpeed;
+
+    var W = canvas.width, H = canvas.height;
+    var activeBg = state.bgMode;
+    if (activeBg === 'auto') {
+      if (state.creatureMode === 'fish' || state.creatureMode === 'cell' || state.creatureMode === 'pre_animal') activeBg = 'ocean';
+      else activeBg = 'savanna';
+    }
+
+    if (activeBg === 'ocean') {
+      var og = ctx.createLinearGradient(0, 0, 0, H);
+      og.addColorStop(0, '#164e63');
+      og.addColorStop(0.55, '#0e374b');
+      og.addColorStop(1, '#082032');
+      ctx.fillStyle = og;
+    } else if (activeBg === 'savanna') {
+      var sg = ctx.createLinearGradient(0, 0, 0, H);
+      sg.addColorStop(0, '#c8a63c');
+      sg.addColorStop(0.28, '#ddb948');
+      sg.addColorStop(1, '#d2aa39');
+      ctx.fillStyle = sg;
+    } else {
+      ctx.fillStyle = '#151b29';
+    }
+    ctx.fillRect(0, 0, W, H);
+
+    if (currentModel) {
+      var baseScale = Math.min(W, H) * 0.25 * state.zoom;
+      currentModel.render(ctx, {
+        cx: W * 0.5,
+        cy: H * 0.78,
+        scale: baseScale,
+        yaw: state.yaw,
+        pitch: state.pitch,
+        fov: 9.0,
+        phase: state.phase,
+        animation: state.animation,
+        showAnimFx: state.showAnimFx,
+        highlightSeamBridges: state.highlightSeams,
+        wireframe: state.wireframe,
+        groundShadow: true
+      });
+    }
+    requestAnimationFrame(frame);
+  }
+
+  buildPartControls();
+  syncColorInputs();
+  resize();
+  rebuildCreature();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
